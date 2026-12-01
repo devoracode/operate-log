@@ -80,7 +80,7 @@ public UserVO query(@PathVariable String userId) { ... }
 方法执行后，控制台即输出单行 JSON：
 
 ```text
-operate-log={"id":"...","traceId":null,"application":"order-app","environment":"prod","version":"1.0.0","module":"user","operation":"query","operationType":"QUERY","description":"查询用户 42","businessId":"42","operatorUserId":"10001","operatorUserAccount":"demo","operatorUserName":"演示用户","requestMethod":"GET","requestUrl":"http://localhost:8080/demo/42","requestUri":"/demo/42","requestQuery":null,"requestHeaders":null,"requestBody":"[\"42\"]","responseBody":"{\"userId\":\"42\",\"message\":\"ok\"}","clientIp":"127.0.0.1","userAgent":"curl/8.21.0","success":true,"costTime":4,"startTime":"...","endTime":"...","errorType":null,"errorMessage":null,"errorStack":null}
+operate-log={"traceId":null,"application":"order-app","environment":"prod","version":"1.0.0","module":"user","operation":"query","operationType":"QUERY","description":"查询用户 42","businessId":"42","operatorUserId":"10001","operatorUserAccount":"demo","operatorUserName":"演示用户","requestMethod":"GET","requestUrl":"http://localhost:8080/demo/42","requestUri":"/demo/42","requestQuery":null,"requestHeaders":null,"requestBody":"[\"42\"]","responseBody":"{\"userId\":\"42\",\"message\":\"ok\"}","clientIp":"127.0.0.1","userAgent":"curl/8.21.0","success":true,"costTime":4,"startTime":"...","endTime":"...","errorType":null,"errorMessage":null,"errorStack":null}
 ```
 
 上例的 `traceId` 为 `null`：示例未接入链路追踪体系，MDC 里没有对应 key。若已接入并写入 MDC，
@@ -261,7 +261,6 @@ operate-log:
 
 | 字段 | 来源 | 说明 |
 | --- | --- | --- |
-| `id` | 自动生成 | 日志记录 UUID |
 | `traceId` | MDC（key = `operate-log.trace-id-mdc-key`，默认 `traceId`） | 链路 ID：**只从 MDC 透传，本组件不自造**。宿主 MDC 中该 key 有值则原样记录，缺失或为空白则为 `null`。需要非空请让追踪体系（Micrometer / Sleuth / OTel 等）在进入业务方法前写入 MDC；本组件不写入、不清理、不传播该 key |
 | `application` / `environment` / `version` | 配置 | 应用、环境、版本 |
 | `module` / `operation` / `operationType` | 注解 | 模块、操作、操作类型 |
@@ -350,6 +349,8 @@ public void cancel(String orderNo) {
 - 值由序列化器直接写入日志，**本组件不对 `extra` 做自动脱敏**（脱敏开关 `mask.enabled` 不覆盖它），请勿放入密码 / token 等敏感数据。
 
 ### 示例：落库 Handler
+
+落库时由宿主的 Handler 或数据库按目标表的规则生成主键。
 
 ```java
 @Bean

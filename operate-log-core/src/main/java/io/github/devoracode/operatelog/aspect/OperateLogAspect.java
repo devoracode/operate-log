@@ -37,7 +37,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.PriorityQueue;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -378,7 +377,6 @@ public class OperateLogAspect {
         userAgent = this.payloadPolicy.truncateRequest(userAgent);
         Map<String, Object> extra = normalizeExtra(context.getExtra());
         return OperateLogRecord.builder()
-                .id(UUID.randomUUID().toString())
                 .traceId(context.getTraceId())
                 .application(this.application)
                 .environment(this.environment)

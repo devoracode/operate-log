@@ -16,7 +16,6 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OperateLogRecord {
-    private String id;
     private String traceId;
     private String application;
     private String environment;

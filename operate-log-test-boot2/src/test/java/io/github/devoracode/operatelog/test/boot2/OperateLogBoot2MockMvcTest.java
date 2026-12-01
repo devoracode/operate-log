@@ -117,6 +117,7 @@ class OperateLogBoot2MockMvcTest {
         assertTrue(isNull(record, "traceId"), String.valueOf(record.get("traceId")));
         assertEquals("operate-log-test", text(record, "application"));
         assertEquals("test", text(record, "environment"));
+        assertFalse(has(record, "id"), "日志 JSON 不应包含 id 字段");
         // 不提供 HTTP 状态码（取舍见 HttpContextResolver）：字段必须整体缺席，而非「存在但为 null」
         assertFalse(has(record, "httpStatus"), "httpStatus 已从日志模型中移除: " + record);
     }

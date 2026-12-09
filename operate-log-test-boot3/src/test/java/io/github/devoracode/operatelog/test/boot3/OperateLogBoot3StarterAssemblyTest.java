@@ -30,6 +30,7 @@ import java.lang.annotation.Target;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -345,6 +346,18 @@ class OperateLogBoot3StarterAssemblyTest {
     }
 
     @Test
+    void plainTextKeepsTextAfterQuotedValueThatOnlyContainsSensitiveWord() {
+        this.runner.run((context) -> {
+            SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
+
+            assertEquals("password=\"******\", user=alice",
+                    masker.maskPlainText("password=\"secret\", user=alice"));
+            assertEquals("password=\"******\" : user=alice",
+                    masker.maskPlainText("password=\"secret\" : user=alice"));
+        });
+    }
+
+    @Test
     void plainTextDoesNotTreatEscapedQuoteAsClosingDelimiter() {
         this.runner.run((context) -> {
             SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
@@ -371,6 +384,19 @@ class OperateLogBoot3StarterAssemblyTest {
 
             assertEquals("password=\"******",
                     masker.maskPlainText("password=\"BBB token=\" LEAKME\""));
+        });
+    }
+
+    @Test
+    void plainTextFailsClosedBeforeQuotedSensitiveField() {
+        this.runner.run((context) -> {
+            SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
+
+            assertAll(
+                    () -> assertEquals("password=\"******",
+                            masker.maskPlainText("password=\"prefix \"token\": \" test-value\"")),
+                    () -> assertEquals("password=\"******",
+                            masker.maskPlainText("password=\"prefix \"token\" : \"test-value\"")));
         });
     }
 

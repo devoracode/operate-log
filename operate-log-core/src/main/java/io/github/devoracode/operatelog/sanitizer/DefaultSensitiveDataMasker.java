@@ -217,30 +217,21 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
             if (result == null) {
                 result = new StringBuilder(text.length() + 16);
             }
-            int valueStart = matcher.end();
-            char quote = 0;
-            boolean hasSeparator = false;
-            while (valueStart < text.length()) {
-                char separator = text.charAt(valueStart);
-                if (separator == '=' || separator == ':') {
-                    hasSeparator = true;
-                    valueStart++;
-                } else if (Character.isWhitespace(separator)) {
-                    valueStart++;
-                } else if (!hasSeparator && isQuote(separator)) {
-                    valueStart++;
-                } else if (hasSeparator && isQuote(separator)) {
-                    quote = separator;
-                    valueStart++;
-                    break;
-                } else {
-                    break;
-                }
-            }
-            if (!hasSeparator) {
+            int separatorIndex = findAssignmentSeparator(text, matcher.end(), text.length());
+            if (separatorIndex < 0) {
                 result.append(text, lastEnd, matcher.end());
                 lastEnd = matcher.end();
                 continue;
+            }
+            int valueStart = separatorIndex + 1;
+            while (valueStart < text.length() && (isAssignmentSeparator(text.charAt(valueStart))
+                    || Character.isWhitespace(text.charAt(valueStart)))) {
+                valueStart++;
+            }
+            char quote = 0;
+            if (valueStart < text.length() && isQuote(text.charAt(valueStart))) {
+                quote = text.charAt(valueStart);
+                valueStart++;
             }
             int valueEnd = quote == 0 && isCredentialHeader(matcher.group())
                     ? findLineEnd(text, valueStart)
@@ -276,16 +267,16 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
 
     private int findValueEnd(String text, int valueStart, char quote) {
         if (quote != 0) {
-            for (int i = valueStart; i < text.length(); i++) {
-                char c = text.charAt(i);
-                if (c == '\\') {
-                    i++;
-                } else if (c == quote && (i + 1 == text.length() || isValueTerminator(text.charAt(i + 1)))) {
-                    Matcher fieldMatcher = this.plainTextFieldPattern.matcher(text);
-                    fieldMatcher.region(valueStart, i);
-                    if (!fieldMatcher.find()) {
-                        return i;
+            int innerQuote = -1;
+            for (int index = valueStart; index < text.length(); index++) {
+                char character = text.charAt(index);
+                if (character == '\\') {
+                    index++;
+                } else if (character == quote) {
+                    if (index + 1 == text.length() || isValueTerminator(text.charAt(index + 1))) {
+                        return hasNestedAssignment(text, valueStart, innerQuote, index) ? text.length() : index;
                     }
+                    innerQuote = index;
                 }
             }
             return text.length();
@@ -295,6 +286,36 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
             valueEnd++;
         }
         return valueEnd;
+    }
+
+    private boolean hasNestedAssignment(String text, int valueStart, int innerQuote, int quoteEnd) {
+        Matcher fieldMatcher = this.plainTextFieldPattern.matcher(text);
+        fieldMatcher.region(valueStart, quoteEnd);
+        while (fieldMatcher.find()) {
+            boolean quoteMayCloseFieldName = innerQuote >= valueStart && innerQuote < fieldMatcher.start();
+            int separatorLimit = quoteMayCloseFieldName ? text.length() : quoteEnd;
+            if (findAssignmentSeparator(text, fieldMatcher.end(), separatorLimit) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int findAssignmentSeparator(String text, int nameEnd, int limit) {
+        for (int index = nameEnd; index < limit; index++) {
+            char character = text.charAt(index);
+            if (isAssignmentSeparator(character)) {
+                return index;
+            }
+            if (!Character.isWhitespace(character) && !isQuote(character)) {
+                break;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isAssignmentSeparator(char character) {
+        return character == '=' || character == ':';
     }
 
     private static boolean isQuote(char c) {

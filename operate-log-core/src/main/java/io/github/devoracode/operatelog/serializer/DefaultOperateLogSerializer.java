@@ -1,13 +1,13 @@
 package io.github.devoracode.operatelog.serializer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.devoracode.operatelog.internal.OperateLogConstants;
+import io.github.devoracode.operatelog.internal.OperateLogJackson;
 
 import java.io.IOException;
 import java.io.Writer;
 
 /**
- * 默认序列化器：用 Jackson {@link ObjectMapper} 把对象写成 JSON 文本。
+ * 默认序列化器使用日志专用的 Jackson 配置写出 JSON 文本。
  * 需要自定义日期格式、命名策略等时，注册自己的 {@link OperateLogSerializer} bean 覆盖。
  *
  * <p>失败语义：任何序列化异常（getter 抛错、循环引用、栈溢出等）都被吞掉并降级为占位符——
@@ -17,15 +17,13 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
     private static final String LIMIT_REACHED = "<SERIALIZATION_LIMIT>";
     private static final String LIMITED_ARGUMENTS = "[\"<SERIALIZATION_LIMIT>\"]";
 
-    private final ObjectMapper objectMapper;
     private final int maxSerializationLength;
 
-    public DefaultOperateLogSerializer(ObjectMapper objectMapper) {
-        this(objectMapper, 0);
+    public DefaultOperateLogSerializer() {
+        this(0);
     }
 
-    public DefaultOperateLogSerializer(ObjectMapper objectMapper, int maxSerializationLength) {
-        this.objectMapper = objectMapper;
+    public DefaultOperateLogSerializer(int maxSerializationLength) {
         this.maxSerializationLength = maxSerializationLength;
     }
 
@@ -87,9 +85,9 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
         BoundedWriter writer = limit > 0 ? new BoundedWriter(limit) : null;
         try {
             if (writer == null) {
-                return this.objectMapper.writeValueAsString(value);
+                return OperateLogJackson.writeValueAsString(value);
             }
-            this.objectMapper.writeValue(writer, value);
+            OperateLogJackson.writeValue(writer, value);
             return writer.exceeded ? LIMIT_REACHED : writer.buffer.toString();
         } catch (Exception | StackOverflowError ex) {
             return writer != null && writer.exceeded ? LIMIT_REACHED : null;

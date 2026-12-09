@@ -1,9 +1,5 @@
 package io.github.devoracode.operatelog.boot;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.devoracode.operatelog.aspect.OperateLogAspect;
 import io.github.devoracode.operatelog.boot.servlet.jakarta.JakartaClientIpResolver;
 import io.github.devoracode.operatelog.boot.servlet.jakarta.JakartaHttpContextResolver;
@@ -23,9 +19,6 @@ import io.github.devoracode.operatelog.serializer.DefaultOperateLogSerializer;
 import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import io.github.devoracode.operatelog.spel.DefaultSpelEngine;
 import io.github.devoracode.operatelog.spel.SpelEngine;
-import lombok.extern.apachecommons.CommonsLog;
-import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -49,10 +42,8 @@ import org.springframework.util.ClassUtils;
  * （签名里出现栈专属实现类会在条件未命中时触发类加载失败）；
  * 仅通过类名检查可选依赖是否存在。</p>
  *
- * <p>边界纪律：本配置<b>不注册</b> {@link ObjectMapper} bean。自动配置按类名排序，
- * 本类（{@code io.github...}）排在 Boot 的 {@code JacksonAutoConfiguration}（{@code org.springframework.boot...}）
- * 之前，一旦注册就会顶掉宿主的 {@code spring.jackson.*} 与自定义 Module，波及宿主自身的
- * MVC 序列化。日志侧只取宿主 mapper 的防御性副本，没有可唯一选择的候选时自建兜底实例。</p>
+ * <p>默认序列化器、脱敏器和处理器共用日志专用 {@code ObjectMapper}。
+ * 该实例独立于宿主 Jackson 配置，不注册为 Spring Bean。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(OperateLogProperties.class)
@@ -66,20 +57,9 @@ public class OperateLogAutoConfiguration {
      * 实现由下面三个栈配置之一提供。
      */
     @Configuration(proxyBeanMethods = false)
-    @CommonsLog
     static class CommonConfiguration {
         // 注解缓存按目标类关联，只作热路径优化；单类缓存超限后重新解析，不影响业务结果。
         private static final int ANNOTATION_CACHE_SIZE = 4096;
-
-        private final ObjectProvider<ObjectMapper> objectMapperProvider;
-        /**
-         * serializer / masker / handler 三个 bean 共享同一份宿主 mapper 副本，{@code copy()} 只做一次。
-         */
-        private volatile ObjectMapper sharedSafeTimeMapper;
-
-        CommonConfiguration(ObjectProvider<ObjectMapper> objectMapperProvider) {
-            this.objectMapperProvider = objectMapperProvider;
-        }
 
         /**
          * 默认操作人解析器：匿名（返回 {@code null}）。
@@ -91,12 +71,12 @@ public class OperateLogAutoConfiguration {
         }
 
         /**
-         * 默认序列化器：用宿主 ObjectMapper 副本序列化请求/响应体（mapper 获取方式见 {@link #safeTimeMapper()}）。
+         * 默认序列化器使用日志专用 mapper，并支持序列化长度预算。
          */
         @Bean
         @ConditionalOnMissingBean(OperateLogSerializer.class)
         public OperateLogSerializer operateLogSerializer(OperateLogProperties properties) {
-            return new DefaultOperateLogSerializer(safeTimeMapper(), properties.getPayload().getMaxSerializationLength());
+            return new DefaultOperateLogSerializer(properties.getPayload().getMaxSerializationLength());
         }
 
         /**
@@ -105,8 +85,7 @@ public class OperateLogAutoConfiguration {
         @Bean
         @ConditionalOnMissingBean(SensitiveDataMasker.class)
         public SensitiveDataMasker operateLogSensitiveDataMasker(OperateLogProperties properties) {
-            return new DefaultSensitiveDataMasker(safeTimeMapper(),
-                    properties.getMask().getFields(),
+            return new DefaultSensitiveDataMasker(properties.getMask().getFields(),
                     properties.getMask().getMaskText());
         }
 
@@ -135,12 +114,12 @@ public class OperateLogAutoConfiguration {
         }
 
         /**
-         * 默认处理器：单行 JSON 输出到 SLF4J；宿主 mapper 的获取方式同序列化器（三 bean 共享同一副本）。
+         * 默认处理器通过 SLF4J 写出单行 JSON。
          */
         @Bean
         @ConditionalOnMissingBean(OperateLogHandler.class)
         public OperateLogHandler operateLogHandler() {
-            return new DefaultOperateLogHandler(safeTimeMapper());
+            return new DefaultOperateLogHandler();
         }
 
         /**
@@ -174,37 +153,6 @@ public class OperateLogAutoConfiguration {
                     payloadPolicy,
                     properties.getTraceIdMdcKey(),
                     ANNOTATION_CACHE_SIZE);
-        }
-
-        /**
-         * 日志侧共享 ObjectMapper：首次调用取宿主 bean 的防御性副本（保留宿主全部配置，补注册
-         * {@link JavaTimeModule} 保证时间类型可序列化），无法选定宿主 mapper 时自建兜底实例。
-         * 日志 mapper 把嵌套的迭代器和流写为占位符，以免消耗业务对象。
-         * 三个消费 bean 共享同一实例、{@code copy()} 只做一次；惰性取值把解析时点留在消费 bean 创建期。
-         */
-        private ObjectMapper safeTimeMapper() {
-            ObjectMapper cached = this.sharedSafeTimeMapper;
-            if (cached != null) {
-                return cached;
-            }
-            ObjectMapper hostMapper = null;
-            try {
-                hostMapper = this.objectMapperProvider.getIfAvailable();
-            } catch (NoUniqueBeanDefinitionException ex) {
-                log.warn("operate-log: multiple ObjectMapper beans are eligible; using a private mapper. "
-                        + "Mark the intended host mapper as @Primary to reuse its configuration.");
-            }
-            ObjectMapper mapper;
-            if (hostMapper != null) {
-                mapper = hostMapper.copy().registerModule(new JavaTimeModule());
-            } else {
-                mapper = new ObjectMapper();
-                mapper.registerModule(new JavaTimeModule());
-                mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-                mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-            }
-            this.sharedSafeTimeMapper = mapper.registerModule(new SingleUseValueModule());
-            return mapper;
         }
     }
 

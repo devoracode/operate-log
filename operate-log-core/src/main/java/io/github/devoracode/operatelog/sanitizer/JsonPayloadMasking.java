@@ -1,12 +1,10 @@
 package io.github.devoracode.operatelog.sanitizer;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import io.github.devoracode.operatelog.internal.OperateLogConstants;
+import io.github.devoracode.operatelog.internal.OperateLogJackson;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,15 +17,10 @@ final class JsonPayloadMasking {
     private static final Logger LOGGER = LoggerFactory.getLogger(DefaultSensitiveDataMasker.class);
     private static final String INVALID_PAYLOAD = "<MASKED>";
 
-    private final ObjectMapper objectMapper;
-    private final ObjectReader treeReader;
     private final Predicate<String> sensitiveFieldMatcher;
     private final String maskText;
 
-    JsonPayloadMasking(ObjectMapper objectMapper, Predicate<String> sensitiveFieldMatcher, String maskText) {
-        this.objectMapper = objectMapper;
-        this.treeReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+    JsonPayloadMasking(Predicate<String> sensitiveFieldMatcher, String maskText) {
         this.sensitiveFieldMatcher = sensitiveFieldMatcher;
         this.maskText = maskText;
     }
@@ -37,11 +30,11 @@ final class JsonPayloadMasking {
             return content;
         }
         try {
-            JsonNode root = this.treeReader.readTree(content);
+            JsonNode root = OperateLogJackson.readTree(content);
             if (!maskNode(root)) {
                 return content;
             }
-            return this.objectMapper.writeValueAsString(root);
+            return OperateLogJackson.writeValueAsString(root);
         } catch (Exception | StackOverflowError ex) {
             LOGGER.debug("operate-log: JSON payload replaced after masking failure (exceptionType={}).",
                     ex.getClass().getName());

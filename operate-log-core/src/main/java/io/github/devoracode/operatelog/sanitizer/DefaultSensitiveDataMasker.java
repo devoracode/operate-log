@@ -1,6 +1,5 @@
 package io.github.devoracode.operatelog.sanitizer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.StringUtils;
 
 import java.lang.reflect.Method;
@@ -47,13 +46,11 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
     private final QueryParameterMasking queryMasking;
     private final PlainTextMasking plainTextMasking;
 
-    public DefaultSensitiveDataMasker(ObjectMapper objectMapper,
-                                      Set<String> sensitiveFields,
-                                      String maskText) {
+    public DefaultSensitiveDataMasker(Set<String> sensitiveFields, String maskText) {
         Set<String> normalizedFields = normalizeFields(sensitiveFields);
         this.sensitiveFieldMatcher = name -> normalizedFields.contains(StringUtils.lowerCase(name, Locale.ROOT));
         this.maskText = StringUtils.defaultIfEmpty(maskText, DEFAULT_MASK_TEXT);
-        this.jsonMasking = new JsonPayloadMasking(objectMapper, this.sensitiveFieldMatcher, this.maskText);
+        this.jsonMasking = new JsonPayloadMasking(this.sensitiveFieldMatcher, this.maskText);
         this.queryMasking = new QueryParameterMasking(this.sensitiveFieldMatcher, this.maskText);
         this.plainTextMasking = new PlainTextMasking(normalizedFields, this.maskText);
     }

@@ -15,7 +15,7 @@
 - **怎么操作的**（HTTP 请求方法 / URL / 参数 / 响应 / 客户端 IP / User-Agent）
 - **结果如何**（成功 / 失败、耗时、异常类型与堆栈、traceId 透传宿主 MDC）
 
-默认以单行 JSON 输出到 SLF4J，业务方可通过扩展点替换为任意落地方式（数据库、MQ、ES、审计系统等）。
+默认配置下以单行 JSON 输出到 SLF4J；日志 JSON 的实际形态（缩进、日期格式、null 字段、字段命名）由宿主 `ObjectMapper` 决定。业务方可通过扩展点替换为任意落地方式（数据库、MQ、ES、审计系统等）。
 
 ---
 
@@ -59,7 +59,7 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
 </dependency>
 ```
 
-> 日志 JSON 复用宿主 `ObjectMapper`（Boot Web 默认已有）。**Starter 不注册任何 `ObjectMapper` bean**：自动配置按类名排序时本组件排在 Boot 的 `JacksonAutoConfiguration` 之前，一旦注册就会顶掉宿主的 `spring.jackson.*` 与自定义 `Module`，波及宿主自身的 MVC 序列化；日志侧只取宿主 mapper 的防御性副本。
+> 日志 JSON 复用宿主 `ObjectMapper`（Boot Web 默认已有）。**Starter 不注册任何 `ObjectMapper` bean**：自动配置按类名排序时本组件排在 Boot 的 `JacksonAutoConfiguration` 之前，一旦注册就会顶掉宿主的 `spring.jackson.*` 与自定义 `Module`，波及宿主自身的 MVC 序列化；日志侧只取宿主 mapper 的防御性副本。宿主自定义的 `spring.jackson.*`（如 `INDENT_OUTPUT`、`WRITE_DATES_AS_TIMESTAMPS`、`NON_NULL`、命名策略）也会作用于日志 JSON；文中关于“单行 / ISO-8601 / 保留 null”的描述均以 Boot 默认 Jackson 配置为准。
 > 日志侧副本会补注册 `JavaTimeModule`。没有 `ObjectMapper` Bean 时使用日志专用 Mapper；多个候选且无法选定时也使用专用 Mapper，并记录一条告警。若希望沿用某个候选的配置，可将它设为 `@Primary`。
 >
 > **非 Web 应用**可同时引入 `spring-boot-starter-aop` 和 `spring-boot-starter-json`。HTTP 字段为 `null`；缺少 Jackson 2 的 `jackson-databind` 或 `jackson-datatype-jsr310` 时，Starter 跳过自动配置，宿主仍可启动。可开启 Boot 的 `debug` 查看条件报告。
@@ -77,7 +77,7 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
 public UserVO query(@PathVariable String userId) { ... }
 ```
 
-方法执行后，控制台即输出单行 JSON：
+在 Boot 默认 Jackson 配置下，方法执行后控制台即输出单行 JSON：
 
 ```text
 operate-log={"traceId":null,"application":"order-app","environment":"prod","version":"1.0.0","module":"user","operation":"query","operationType":"QUERY","description":"查询用户 42","businessId":"42","operatorUserId":"10001","operatorUserAccount":"demo","operatorUserName":"演示用户","requestMethod":"GET","requestUrl":"http://localhost:8080/demo/42","requestUri":"/demo/42","requestQuery":null,"requestHeaders":null,"requestBody":"[\"42\"]","responseBody":"{\"userId\":\"42\",\"message\":\"ok\"}","clientIp":"127.0.0.1","userAgent":"curl/8.21.0","success":true,"costTime":4,"startTime":"...","endTime":"...","errorType":null,"errorMessage":null,"errorStack":null}
@@ -274,11 +274,11 @@ operate-log:
 | `clientIp` / `userAgent` | HTTP 请求 | 客户端 IP（含代理解析）、User-Agent |
 | `success` | 运行时 | 方法是否正常返回 |
 | `costTime` | 运行时 | 耗时（毫秒） |
-| `startTime` / `endTime` | 运行时 | 起止时间（`Instant`，ISO-8601） |
+| `startTime` / `endTime` | 运行时 | 起止时间（`Instant`，Boot 默认 Jackson 配置下为 ISO-8601） |
 | `errorType` / `errorMessage` / `errorStack` | 运行时 | 异常类名 / message / 堆栈（message 与堆栈按 `payload.max-error-length` 截断），正常时为 `null` |
 | `extra` | `OperateLogContextHolder#putExtra`（业务方法内 / 各 Resolver 内） | 业务自定义字段（Map），写入后随记录落地；**由开发者主动写入，本组件不对其脱敏**（脱敏需要字段的业务语义，工具无法代判，硬猜只会误伤），请勿往 `extra` 里放密码 / token 等敏感数据；坏值（循环引用 / getter 抛错）降级为 `<UNSERIALIZABLE:类型>` 占位、不拖垮整条日志，并按 `payload.max-extra-length` 的实际 JSON 长度规则限长；未写入时为 `null` |
 
-> 所有可能为 `null` 的字段在 JSON 中保留为 `null` 值，便于下游解析 schema 稳定。
+> 在 Boot 默认 Jackson 配置下，所有可能为 `null` 的字段在 JSON 中保留为 `null` 值，便于下游解析 schema 稳定；宿主若配置 `spring.jackson.default-property-inclusion=non_null` 等，日志 JSON 可能省略 null 字段。
 > `requestBody` / `responseBody` / `requestHeaders` / `requestQuery` / `userAgent` / `errorMessage` / `errorStack` 均受 `payload.*` 长度上限保护，超限截断。
 
 ## 为什么没有 `httpStatus`
@@ -318,7 +318,7 @@ Filter → DispatcherServlet → Interceptor#preHandle
 
 | 扩展点 | 默认实现 | 用途 |
 | --- | --- | --- |
-| `OperateLogHandler` | `DefaultOperateLogHandler`（SLF4J INFO 单行 JSON，前缀 `operate-log=`） | 替换日志落地方式：写数据库 / MQ / ES / 审计系统 |
+| `OperateLogHandler` | `DefaultOperateLogHandler`（SLF4J INFO 输出 JSON，前缀 `operate-log=`；Boot 默认 Jackson 配置下为单行） | 替换日志落地方式：写数据库 / MQ / ES / 审计系统 |
 | `OperatorResolver` | 匿名（返回 `null`） | 对接登录态，提供 `userId` / `userAccount` / `userName` |
 | `HttpContextResolver` | Starter 内置（`javax` / `jakarta` 自动选择） | 定制 HTTP 上下文采集（如接入非 Servlet 容器） |
 | `ClientIpResolver` | Starter 内置（含 `trust-proxy` 逻辑） | 定制客户端 IP 解析策略 |

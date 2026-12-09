@@ -303,7 +303,7 @@ Filter → DispatcherServlet → Interceptor#preHandle
 
 - **默认关闭**（`operate-log.mask.enabled`）。不少宿主已有自己的脱敏通道（网关、序列化层、`SensitiveDataMasker` 自定义实现等），默认开启只会让同一份数据被处理两遍、并让日志失去原值可查性，因此不配置即不介入。需要本组件兜底时显式置 `true`；关闭时敏感字段按原样写入，这是配置选择而非缺陷。
 - 作用于 `requestHeaders`、`requestBody`、`responseBody` 三个 JSON 字符串字段、`requestQuery`（URL 查询参数）以及 `errorMessage` / `errorStack`（异常消息与堆栈）。JSON 脱敏会查找嵌套对象和数组中的敏感字段；查询串按参数名匹配；异常文本匹配带赋值符的字段，未加引号的授权头和 Cookie 值会掩码到行尾。
-- 方法入参在序列化前按 Java 参数名或显式 MVC 绑定名（如 `@RequestParam("token")`）匹配同一份敏感字段集合，保持 `requestBody` 的数组形状和参数顺序。Java 参数名依赖 `-parameters`。没有可识别名称的敏感标量，应通过显式命名的 DTO 传入，或关闭对应载荷采集。
+- 方法入参在序列化前按 Java 参数名或显式 MVC 绑定名（如 `@RequestParam("token")`）匹配同一份敏感字段集合，保持 `requestBody` 的数组形状和参数顺序。Java 参数名依赖 `-parameters`。默认脱敏规则也读取 JDK 代理所调用的接口方法上的显式绑定名。没有可识别名称的敏感标量，应通过显式命名的 DTO 传入，或关闭对应载荷采集。
 - query 参数名先按 `application/x-www-form-urlencoded` **解码再匹配**，`%74oken=...` / `Pass%77ord=...` 这类编码写法与明文同名同等命中，防止编码绕过；输出仍保留参数名原始写法，只替换值。
 - 一个敏感字段都没命中时返回原文，不做无谓的重写（避免数字与格式漂移）。
 - 字段名匹配**忽略大小写**（`Password` / `PASSWORD` / `password` 均脱敏）。

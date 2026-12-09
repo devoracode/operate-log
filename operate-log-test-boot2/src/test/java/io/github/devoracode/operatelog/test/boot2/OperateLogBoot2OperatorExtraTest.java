@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.devoracode.operatelog.handler.DefaultOperateLogHandler;
+import io.github.devoracode.operatelog.internal.OperateLogConstants;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,7 +76,7 @@ class OperateLogBoot2OperatorExtraTest {
 
     @Test
     void roleAttributesFromResolverLandInExtra() throws Exception {
-        ChaosFlags.enable(ChaosFlags.OPERATOR_EXTRA);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_OPERATOR_EXTRA);
         this.mockMvc.perform(get("/demo/42"));
 
         Map<String, Object> extra = child(lastRecord(), "extra");
@@ -98,7 +99,7 @@ class OperateLogBoot2OperatorExtraTest {
 
     @Test
     void resolverFailureWritesNoPartialAttributes() throws Exception {
-        ChaosFlags.enable(ChaosFlags.OPERATOR_EXTRA, ChaosFlags.OPERATOR);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_OPERATOR_EXTRA, OperateLogConstants.CHAOS_OPERATOR);
         this.mockMvc.perform(get("/demo/42")).andExpect(status().isOk());
 
         Map<String, Object> record = lastRecord();

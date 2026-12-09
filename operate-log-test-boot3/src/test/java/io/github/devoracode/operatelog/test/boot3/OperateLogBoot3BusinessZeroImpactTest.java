@@ -3,10 +3,10 @@ package io.github.devoracode.operatelog.test.boot3;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.devoracode.operatelog.aspect.OperateLogAspect;
 import io.github.devoracode.operatelog.handler.DefaultOperateLogHandler;
 import io.github.devoracode.operatelog.handler.OperateLogHandler;
+import io.github.devoracode.operatelog.internal.OperateLogConstants;
 import io.github.devoracode.operatelog.serializer.DefaultOperateLogSerializer;
 import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import org.junit.jupiter.api.AfterAll;
@@ -57,28 +57,28 @@ class OperateLogBoot3BusinessZeroImpactTest {
     static class ChaosConfiguration {
 
         @Bean
-        OperateLogSerializer operateLogSerializer(ObjectMapper objectMapper) {
-            final OperateLogSerializer delegate = new DefaultOperateLogSerializer(objectMapper);
+        OperateLogSerializer operateLogSerializer() {
+            final OperateLogSerializer delegate = new DefaultOperateLogSerializer();
             return new OperateLogSerializer() {
                 @Override
                 public String serialize(Object value) {
-                    ChaosFlags.throwIfActive(ChaosFlags.SERIALIZER, "chaos: serializer down");
+                    ChaosFlags.throwIfActive(OperateLogConstants.CHAOS_SERIALIZER, "chaos: serializer down");
                     return delegate.serialize(value);
                 }
 
                 @Override
                 public String serializeArguments(Object[] arguments) {
-                    ChaosFlags.throwIfActive(ChaosFlags.SERIALIZER, "chaos: serializer down");
+                    ChaosFlags.throwIfActive(OperateLogConstants.CHAOS_SERIALIZER, "chaos: serializer down");
                     return delegate.serializeArguments(arguments);
                 }
             };
         }
 
         @Bean
-        OperateLogHandler operateLogHandler(ObjectMapper objectMapper) {
-            final OperateLogHandler delegate = new DefaultOperateLogHandler(objectMapper);
+        OperateLogHandler operateLogHandler() {
+            final OperateLogHandler delegate = new DefaultOperateLogHandler();
             return record -> {
-                ChaosFlags.throwIfActive(ChaosFlags.HANDLER, HANDLER_FAILURE_DETAIL);
+                ChaosFlags.throwIfActive(OperateLogConstants.CHAOS_HANDLER, HANDLER_FAILURE_DETAIL);
                 delegate.handle(record);
             };
         }
@@ -128,7 +128,7 @@ class OperateLogBoot3BusinessZeroImpactTest {
 
     @Test
     void operatorResolverFailureDegradesOnlyOperatorFields() {
-        ChaosFlags.enable(ChaosFlags.OPERATOR);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_OPERATOR);
 
         ResponseEntity<String> response = this.restTemplate.getForEntity("/demo/42", String.class);
 
@@ -145,7 +145,7 @@ class OperateLogBoot3BusinessZeroImpactTest {
 
     @Test
     void serializerFailureLosesRecordNotBusiness() {
-        ChaosFlags.enable(ChaosFlags.SERIALIZER);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_SERIALIZER);
 
         ResponseEntity<String> response = this.restTemplate.getForEntity("/demo/42", String.class);
 
@@ -156,7 +156,7 @@ class OperateLogBoot3BusinessZeroImpactTest {
 
     @Test
     void handlerFailureDoesNotTouchBusinessOrExposeExceptionDetails() {
-        ChaosFlags.enable(ChaosFlags.HANDLER);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_HANDLER);
         Logger logger = (Logger) LoggerFactory.getLogger(OperateLogAspect.class);
         ListAppender<ILoggingEvent> diagnostics = new ListAppender<>();
         diagnostics.start();
@@ -182,7 +182,7 @@ class OperateLogBoot3BusinessZeroImpactTest {
     void businessExceptionNotDisplacedByLogFailures() {
         // 收尾阶段（切面 finally）全线故障：业务异常必须原样冒到容器错误处理，
         // 不能被日志异常顶替——否则 500 的成因会被误判为「审计系统故障」
-        ChaosFlags.enable(ChaosFlags.SERIALIZER, ChaosFlags.HANDLER);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_SERIALIZER, OperateLogConstants.CHAOS_HANDLER);
 
         ResponseEntity<String> response = this.restTemplate.getForEntity("/demo/fail", String.class);
 
@@ -193,7 +193,7 @@ class OperateLogBoot3BusinessZeroImpactTest {
 
     @Test
     void recordNotEmittedWhenHandlerDownAndNestingUnaffected() {
-        ChaosFlags.enable(ChaosFlags.HANDLER);
+        ChaosFlags.enable(OperateLogConstants.CHAOS_HANDLER);
 
         ResponseEntity<String> response = this.restTemplate.getForEntity("/demo/nested/9", String.class);
 

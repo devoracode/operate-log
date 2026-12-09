@@ -1,7 +1,5 @@
 package io.github.devoracode.operatelog.test.boot3;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -291,17 +289,7 @@ class OperateLogBoot3MockMvcTest {
 
     @Test
     void nullArgumentIsJsonNullWhenElementSerializationFails() {
-        ObjectMapper objectMapper = new ObjectMapper() {
-            @Override
-            public String writeValueAsString(Object value) throws JsonProcessingException {
-                if (value == null) {
-                    throw new IllegalStateException("null serialization unavailable");
-                }
-                return super.writeValueAsString(value);
-            }
-        };
-
-        String serialized = new DefaultOperateLogSerializer(objectMapper)
+        String serialized = new DefaultOperateLogSerializer()
                 .serializeArguments(new Object[]{null, new UnserializableHolder()});
 
         assertEquals("[null,\"<UNSERIALIZABLE:UnserializableHolder>\"]", serialized);

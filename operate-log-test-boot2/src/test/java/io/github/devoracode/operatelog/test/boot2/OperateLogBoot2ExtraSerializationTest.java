@@ -1,6 +1,5 @@
 package io.github.devoracode.operatelog.test.boot2;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.devoracode.operatelog.aspect.OperateLogAspect;
@@ -92,8 +91,7 @@ class OperateLogBoot2ExtraSerializationTest {
     }
 
     private static final class CountingSerializer implements OperateLogSerializer {
-        private final DefaultOperateLogSerializer delegate =
-                new DefaultOperateLogSerializer(new ObjectMapper());
+        private final DefaultOperateLogSerializer delegate = new DefaultOperateLogSerializer();
         private int calls;
 
         @Override

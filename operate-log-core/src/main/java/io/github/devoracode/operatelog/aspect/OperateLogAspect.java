@@ -23,6 +23,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.MDC;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.util.ClassUtils;
@@ -52,7 +53,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 注册回调，在 {@code TransactionSynchronization.afterCompletion} 中按完成状态落地。</p>
  */
 @Aspect
-@Order
+@Order(Ordered.LOWEST_PRECEDENCE)
 @Slf4j
 public class OperateLogAspect {
     private static final String DEFAULT_TRACE_ID_MDC_KEY = "traceId";

@@ -1,5 +1,9 @@
 package io.github.devoracode.operatelog.sanitizer;
 
+import io.github.devoracode.operatelog.context.OperateLogContext;
+import io.github.devoracode.operatelog.context.OperateLogContextHolder;
+import org.aspectj.lang.Signature;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.annotation.AnnotationUtils;
 
 import java.lang.annotation.Annotation;
@@ -11,6 +15,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 final class NamedArgumentMasking {
+    private static final Parameter[] NO_PARAMETERS = new Parameter[0];
     private static final Set<String> NAMED_BINDINGS = new HashSet<>(Arrays.asList(
             "org.springframework.web.bind.annotation.RequestParam",
             "org.springframework.web.bind.annotation.RequestHeader",
@@ -27,9 +32,11 @@ final class NamedArgumentMasking {
             return arguments;
         }
         Parameter[] parameters = method.getParameters();
+        Parameter[] invokedParameters = getInvokedParameters(method, arguments);
         Object[] masked = arguments;
         for (int index = 0; index < parameters.length && index < arguments.length; index++) {
-            if (arguments[index] != null && matches(parameters[index], isSensitive)) {
+            if (arguments[index] != null && (matches(parameters[index], isSensitive)
+                    || (index < invokedParameters.length && matches(invokedParameters[index], isSensitive)))) {
                 if (masked == arguments) {
                     masked = arguments.clone();
                 }
@@ -37,6 +44,21 @@ final class NamedArgumentMasking {
             }
         }
         return masked;
+    }
+
+    private static Parameter[] getInvokedParameters(Method targetMethod, Object[] arguments) {
+        OperateLogContext context = OperateLogContextHolder.current();
+        if (context == null || context.getArguments() != arguments || !targetMethod.equals(context.getMethod())
+                || context.getJoinPoint() == null) {
+            return NO_PARAMETERS;
+        }
+        Signature signature = context.getJoinPoint().getSignature();
+        if (!(signature instanceof MethodSignature)) {
+            return NO_PARAMETERS;
+        }
+        Method invokedMethod = ((MethodSignature) signature).getMethod();
+        return invokedMethod == null || targetMethod.equals(invokedMethod)
+                ? NO_PARAMETERS : invokedMethod.getParameters();
     }
 
     private static boolean matches(Parameter parameter, Predicate<String> isSensitive) {

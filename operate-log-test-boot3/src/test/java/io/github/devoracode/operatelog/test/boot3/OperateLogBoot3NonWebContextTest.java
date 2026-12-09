@@ -9,12 +9,19 @@ import io.github.devoracode.operatelog.context.OperateLogContext;
 import io.github.devoracode.operatelog.context.OperateLogContextHolder;
 import io.github.devoracode.operatelog.handler.DefaultOperateLogHandler;
 import io.github.devoracode.operatelog.model.HttpContext;
+import io.github.devoracode.operatelog.model.OperateLogRecord;
+import io.github.devoracode.operatelog.payload.PayloadPolicy;
 import io.github.devoracode.operatelog.resolver.ClientIpResolver;
 import io.github.devoracode.operatelog.resolver.HttpContextResolver;
+import io.github.devoracode.operatelog.sanitizer.SensitiveDataMasker;
+import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
+import io.github.devoracode.operatelog.spel.SpelEngine;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -22,6 +29,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -153,6 +162,42 @@ class OperateLogBoot3NonWebContextTest {
     }
 
     @Test
+    void masksInterfaceBindingNameOnJdkProxyWithoutChangingBusinessValues() {
+        TokenApi proxy = jdkTokenProxy(this.context.getBean(OperateLogAspect.class));
+
+        assertEquals("token-value", proxy.query("token-value"));
+        assertEquals("[\"[hidden]\"]", text(lastRecord(), "requestBody"));
+    }
+
+    @Test
+    void customArgumentMaskerReceivesOriginalArgumentsOnceOnJdkProxy() {
+        List<Method> calls = new ArrayList<>();
+        List<OperateLogRecord> records = new ArrayList<>();
+        SensitiveDataMasker masker = new SensitiveDataMasker() {
+            @Override
+            public String mask(String content) {
+                return content;
+            }
+
+            @Override
+            public Object[] maskArguments(Method method, Object[] arguments) {
+                calls.add(method);
+                return new Object[]{!((String) arguments[0]).isEmpty()};
+            }
+        };
+        OperateLogAspect aspect = new OperateLogAspect(records::add, () -> null, () -> null,
+                this.context.getBean(OperateLogSerializer.class), masker, this.context.getBean(SpelEngine.class),
+                "test", "test", "test", true, this.context.getBean(PayloadPolicy.class), "traceId", 64);
+        TokenApi proxy = jdkTokenProxy(aspect);
+
+        assertEquals("token-value", proxy.query("token-value"));
+        assertEquals(1, records.size(), "type-aware argument masker must not cause the log record to be dropped");
+        assertEquals("[true]", records.get(0).getRequestBody());
+        assertEquals(1, calls.size());
+        assertSame(TokenService.class, calls.get(0).getDeclaringClass());
+    }
+
+    @Test
     void writingAnExceptionMasksTheEntireCredentialAndRethrowsTheSameException() {
         IllegalStateException failure = new IllegalStateException("Authorization: Bearer test-credential");
 
@@ -236,6 +281,28 @@ class OperateLogBoot3NonWebContextTest {
         public Map<String, Object> wrapped(Map<String, Object> wrapper) {
             OperateLogContextHolder.putExtra("wrapper", wrapper);
             return wrapper;
+        }
+    }
+
+    private static TokenApi jdkTokenProxy(OperateLogAspect aspect) {
+        AspectJProxyFactory factory = new AspectJProxyFactory(new TokenService());
+        factory.setInterfaces(TokenApi.class);
+        factory.setProxyTargetClass(false);
+        factory.addAspect(aspect);
+        TokenApi proxy = factory.getProxy();
+        assertTrue(AopUtils.isJdkDynamicProxy(proxy), proxy.getClass().getName());
+        return proxy;
+    }
+
+    interface TokenApi {
+        String query(@RequestParam("token") String submitted);
+    }
+
+    static class TokenService implements TokenApi {
+        @OperateLog
+        @Override
+        public String query(String submitted) {
+            return submitted;
         }
     }
 

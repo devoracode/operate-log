@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
-import io.github.devoracode.operatelog.internal.SerializationPlaceholders;
+import io.github.devoracode.operatelog.internal.OperateLogConstants;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +33,7 @@ final class JsonPayloadMasking {
     }
 
     String mask(String content) {
-        if (StringUtils.isBlank(content) || SerializationPlaceholders.UNSERIALIZABLE.equals(content)) {
+        if (StringUtils.isBlank(content) || OperateLogConstants.UNSERIALIZABLE.equals(content)) {
             return content;
         }
         try {

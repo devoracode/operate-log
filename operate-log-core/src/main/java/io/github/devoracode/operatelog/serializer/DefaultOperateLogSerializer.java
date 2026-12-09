@@ -1,7 +1,7 @@
 package io.github.devoracode.operatelog.serializer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.devoracode.operatelog.internal.SerializationPlaceholders;
+import io.github.devoracode.operatelog.internal.OperateLogConstants;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -36,7 +36,7 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
         }
         String serialized = writeQuietly(value, this.maxSerializationLength);
         return serialized == null || LIMIT_REACHED.equals(serialized)
-                ? SerializationPlaceholders.UNSERIALIZABLE : serialized;
+                ? OperateLogConstants.UNSERIALIZABLE : serialized;
     }
 
     @Override
@@ -52,7 +52,7 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
             return whole;
         }
         if (arguments.length == 0) {
-            return SerializationPlaceholders.UNSERIALIZABLE;
+            return OperateLogConstants.UNSERIALIZABLE;
         }
         StringBuilder sb = new StringBuilder(Math.min(arguments.length, 8) * 32);
         sb.append('[');

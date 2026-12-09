@@ -1,6 +1,7 @@
 package io.github.devoracode.operatelog.serializer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.devoracode.operatelog.internal.SerializationPlaceholders;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -13,7 +14,6 @@ import java.io.Writer;
  * 只损失对应字段，不影响业务方法。</p>
  */
 public class DefaultOperateLogSerializer implements OperateLogSerializer {
-    private static final String UNSERIALIZABLE = "<UNSERIALIZABLE>";
     private static final String LIMIT_REACHED = "<SERIALIZATION_LIMIT>";
     private static final String LIMITED_ARGUMENTS = "[\"<SERIALIZATION_LIMIT>\"]";
 
@@ -35,7 +35,8 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
             return null;
         }
         String serialized = writeQuietly(value, this.maxSerializationLength);
-        return serialized == null || LIMIT_REACHED.equals(serialized) ? UNSERIALIZABLE : serialized;
+        return serialized == null || LIMIT_REACHED.equals(serialized)
+                ? SerializationPlaceholders.UNSERIALIZABLE : serialized;
     }
 
     @Override
@@ -51,7 +52,7 @@ public class DefaultOperateLogSerializer implements OperateLogSerializer {
             return whole;
         }
         if (arguments.length == 0) {
-            return UNSERIALIZABLE;
+            return SerializationPlaceholders.UNSERIALIZABLE;
         }
         StringBuilder sb = new StringBuilder(Math.min(arguments.length, 8) * 32);
         sb.append('[');

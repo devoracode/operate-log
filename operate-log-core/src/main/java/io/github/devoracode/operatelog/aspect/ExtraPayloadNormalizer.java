@@ -1,5 +1,6 @@
 package io.github.devoracode.operatelog.aspect;
 
+import io.github.devoracode.operatelog.internal.SerializationPlaceholders;
 import io.github.devoracode.operatelog.payload.PayloadPolicy;
 import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import org.slf4j.Logger;
@@ -10,8 +11,6 @@ import java.util.Map;
 import java.util.PriorityQueue;
 
 final class ExtraPayloadNormalizer {
-    private static final String UNSERIALIZABLE_SENTINEL = "<UNSERIALIZABLE>";
-
     private final OperateLogSerializer serializer;
     private final PayloadPolicy payloadPolicy;
     private final Logger logger;
@@ -46,7 +45,7 @@ final class ExtraPayloadNormalizer {
             return value;
         }
         String probe = this.serializer.serialize(value);
-        if (probe != null && !UNSERIALIZABLE_SENTINEL.equals(probe)) {
+        if (probe != null && !SerializationPlaceholders.UNSERIALIZABLE.equals(probe)) {
             return value;
         }
         return unserializableValue(value);
@@ -116,7 +115,8 @@ final class ExtraPayloadNormalizer {
 
         if (!extra.isEmpty()) {
             String serialized = this.serializer.serialize(extra);
-            if (serialized == null || UNSERIALIZABLE_SENTINEL.equals(serialized) || serialized.length() > limit) {
+            if (serialized == null || SerializationPlaceholders.UNSERIALIZABLE.equals(serialized)
+                    || serialized.length() > limit) {
                 dropExtra(extra, "the limited map still exceeds the configured limit");
             }
         }
@@ -137,13 +137,13 @@ final class ExtraPayloadNormalizer {
 
     private ExtraEntry measureExtraEntry(String key, Object value) {
         String serializedEntry = this.serializer.serialize(Collections.singletonMap(key, value));
-        if (serializedEntry == null || UNSERIALIZABLE_SENTINEL.equals(serializedEntry)) {
+        if (serializedEntry == null || SerializationPlaceholders.UNSERIALIZABLE.equals(serializedEntry)) {
             return null;
         }
         int serializedValueLength = 0;
         if (value instanceof String) {
             String serializedValue = this.serializer.serialize(value);
-            if (serializedValue == null || UNSERIALIZABLE_SENTINEL.equals(serializedValue)) {
+            if (serializedValue == null || SerializationPlaceholders.UNSERIALIZABLE.equals(serializedValue)) {
                 return null;
             }
             serializedValueLength = serializedValue.length();

@@ -10,6 +10,7 @@ import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -29,10 +30,11 @@ class OperateLogBoot3ExtraSerializationTest {
                 "", "", "", false, policy, null, 4096);
         Map<String, Object> complex = new LinkedHashMap<String, Object>();
         complex.put("key", "value");
-        Method normalize = OperateLogAspect.class.getDeclaredMethod("normalizeExtra", Map.class);
+        Object normalizer = extraNormalizer(aspect);
+        Method normalize = normalizer.getClass().getDeclaredMethod("normalize", Map.class);
         normalize.setAccessible(true);
 
-        Object normalized = normalize.invoke(aspect, Collections.singletonMap("complex", complex));
+        Object normalized = normalize.invoke(normalizer, Collections.singletonMap("complex", complex));
 
         assertSame(complex, ((Map<?, ?>) normalized).get("complex"));
         assertEquals(2, serializer.calls,
@@ -56,13 +58,14 @@ class OperateLogBoot3ExtraSerializationTest {
             PayloadPolicy policy = new PayloadPolicy(0, 0, 0, 2048, Collections.<String>emptySet());
             OperateLogAspect aspect = new OperateLogAspect(null, null, null, new NullSerializer(),
                     null, null, "", "", "", false, policy, null, 4096);
-            Method enforce = OperateLogAspect.class.getDeclaredMethod("enforceExtraLimit", Map.class, int.class);
+            Object normalizer = extraNormalizer(aspect);
+            Method enforce = normalizer.getClass().getDeclaredMethod("enforceExtraLimit", Map.class, int.class);
             enforce.setAccessible(true);
             Map<String, Object> extra = new LinkedHashMap<String, Object>();
             extra.put("plain", "value");
             extra.put("other", "value2");
 
-            enforce.invoke(aspect, extra, 2048);
+            enforce.invoke(normalizer, extra, 2048);
 
             assertTrue(extra.isEmpty(), "序列化不可用时整表应被清空，实际 " + extra);
             assertEquals(1, appender.list.size(), "整表清空必须恰好留一条日志: " + appender.list);
@@ -73,6 +76,12 @@ class OperateLogBoot3ExtraSerializationTest {
             aspectLogger.detachAppender(appender);
             appender.stop();
         }
+    }
+
+    private static Object extraNormalizer(OperateLogAspect aspect) throws Exception {
+        Field field = OperateLogAspect.class.getDeclaredField("extraPayloadNormalizer");
+        field.setAccessible(true);
+        return field.get(aspect);
     }
 
     private static final class NullSerializer implements OperateLogSerializer {

@@ -13,8 +13,6 @@ import io.github.devoracode.operatelog.resolver.OperatorResolver;
 import io.github.devoracode.operatelog.sanitizer.SensitiveDataMasker;
 import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import io.github.devoracode.operatelog.spel.SpelEngine;
-import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -28,16 +26,11 @@ import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.util.ClassUtils;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -57,7 +50,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class OperateLogAspect {
     private static final String DEFAULT_TRACE_ID_MDC_KEY = "traceId";
-    private static final String UNSERIALIZABLE_SENTINEL = "<UNSERIALIZABLE>";
     private final OperateLogHandler handler;
     private final OperatorResolver operatorResolver;
     private final HttpContextResolver httpContextResolver;
@@ -71,6 +63,7 @@ public class OperateLogAspect {
     private final PayloadPolicy payloadPolicy;
     private final String traceIdMdcKey;
     private final int annotationCacheSize;
+    private final ExtraPayloadNormalizer extraPayloadNormalizer;
     private final ConcurrentHashMap<String, Optional<OperateLog>> annotationCaches;
 
     // 参数顺序即二进制签名：README 指引宿主自行 new 本切面以扩大切点，新增字段只能追加到末尾、
@@ -101,6 +94,7 @@ public class OperateLogAspect {
         this.payloadPolicy = payloadPolicy;
         this.traceIdMdcKey = traceIdMdcKey;
         this.annotationCacheSize = Math.max(annotationCacheSize, 64);
+        this.extraPayloadNormalizer = new ExtraPayloadNormalizer(serializer, payloadPolicy, log);
         this.annotationCaches = new ConcurrentHashMap<>();
     }
 
@@ -359,8 +353,8 @@ public class OperateLogAspect {
         }
         // 异常 message 是纯文本（非 JSON），走 plainText 脱敏路径
         String errorMessage = error == null ? null : error.getMessage();
-        LimitedStringWriter stackTraceCapture = error == null ? null : getStackTrace(error);
-        String errorStack = stackTraceCapture == null ? null : stackTraceCapture.toString();
+        StackTraceCapture stackTraceCapture = error == null ? null : new StackTraceCapture(this.payloadPolicy.getMaxErrorLength());
+        String errorStack = stackTraceCapture == null ? null : stackTraceCapture.capture(error);
         if (this.maskEnabled) {
             errorMessage = this.sensitiveDataMasker.maskPlainText(errorMessage);
             errorStack = this.sensitiveDataMasker.maskPlainText(errorStack);
@@ -376,7 +370,7 @@ public class OperateLogAspect {
         responseBody = this.payloadPolicy.truncateResponse(responseBody);
         requestQuery = this.payloadPolicy.truncateRequest(requestQuery);
         userAgent = this.payloadPolicy.truncateRequest(userAgent);
-        Map<String, Object> extra = normalizeExtra(context.getExtra());
+        Map<String, Object> extra = this.extraPayloadNormalizer.normalize(context.getExtra());
         return OperateLogRecord.builder()
                 .traceId(context.getTraceId())
                 .application(this.application)
@@ -415,225 +409,4 @@ public class OperateLogAspect {
         return value == null ? null : String.valueOf(value);
     }
 
-    private LimitedStringWriter getStackTrace(Throwable throwable) {
-        LimitedStringWriter writer = new LimitedStringWriter(this.payloadPolicy.getMaxErrorLength());
-        PrintWriter printWriter = new PrintWriter(writer);
-        throwable.printStackTrace(printWriter);
-        printWriter.flush();
-        return writer;
-    }
-
-    private Map<String, Object> normalizeExtra(Map<String, Object> source) {
-        if (source == null || source.isEmpty()) {
-            return null;
-        }
-        int limit = this.payloadPolicy.getMaxExtraLength();
-        // 限长路径的逐条测量同时承担可用性探测，避免复杂对象先完整序列化再重复测量。
-        Map<String, Object> result = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : source.entrySet()) {
-            if (entry.getKey() != null) {
-                Object value = entry.getValue();
-                result.put(String.valueOf(entry.getKey()), limit > 0 ? value : toSerializableValue(value));
-            }
-        }
-        if (limit > 0) {
-            enforceExtraLimit(result, limit);
-        }
-        return result.isEmpty() ? null : result;
-    }
-
-    private Object toSerializableValue(Object value) {
-        if (isSimpleExtraValue(value)) {
-            return value;
-        }
-        String probe = this.serializer.serialize(value);
-        if (probe != null && !UNSERIALIZABLE_SENTINEL.equals(probe)) {
-            return value;
-        }
-        return unserializableValue(value);
-    }
-
-    private boolean isSimpleExtraValue(Object value) {
-        return value == null || value instanceof String || value instanceof Number
-                || value instanceof Boolean || value instanceof Character;
-    }
-
-    private Object unserializableValue(Object value) {
-        return "<UNSERIALIZABLE:" + value.getClass().getSimpleName() + ">";
-    }
-
-    private void enforceExtraLimit(Map<String, Object> extra, int limit) {
-        PriorityQueue<ExtraEntry> entries = new PriorityQueue<>(
-                Math.max(1, extra.size()), (left, right) -> Integer.compare(right.serializedLength, left.serializedLength));
-        int serializedLength = 2;
-        int entryCount = 0;
-        for (Map.Entry<String, Object> entry : extra.entrySet()) {
-            ExtraEntry measured = measureExtraEntry(entry.getKey(), entry.getValue());
-            if (measured == null) {
-                Object value = entry.getValue();
-                if (isSimpleExtraValue(value)) {
-                    dropExtra(extra, "a simple value could not be serialized");
-                    return;
-                }
-                Object placeholder = unserializableValue(value);
-                extra.put(entry.getKey(), placeholder);
-                measured = measureExtraEntry(entry.getKey(), placeholder);
-                if (measured == null) {
-                    dropExtra(extra, "the degraded placeholder could not be serialized");
-                    return;
-                }
-            }
-            entries.offer(measured);
-            serializedLength += measured.serializedLength - 2;
-            entryCount++;
-        }
-        if (entryCount > 1) {
-            serializedLength += entryCount - 1;
-        }
-
-        while (serializedLength > limit && !entries.isEmpty()) {
-            ExtraEntry largest = entries.poll();
-            if (!extra.containsKey(largest.key)) {
-                continue;
-            }
-            int excess = serializedLength - limit;
-            if (largest.value instanceof String && largest.serializedValueLength - excess >= 2) {
-                String shortened = shortenSerializedString((String) largest.value,
-                        largest.serializedValueLength - excess);
-                if (shortened != null) {
-                    extra.put(largest.key, shortened);
-                    String serializedValue = this.serializer.serialize(shortened);
-                    int shortenedLength = serializedValue.length();
-                    int previousLength = largest.serializedLength;
-                    largest.update(shortened, shortenedLength);
-                    serializedLength += largest.serializedLength - previousLength;
-                    entries.offer(largest);
-                    continue;
-                }
-            }
-            extra.remove(largest.key);
-            serializedLength = extra.isEmpty() ? 0 : serializedLength - largest.serializedLength + 1;
-        }
-
-        if (!extra.isEmpty()) {
-            String serialized = this.serializer.serialize(extra);
-            if (serialized == null || UNSERIALIZABLE_SENTINEL.equals(serialized) || serialized.length() > limit) {
-                dropExtra(extra, "the limited map still exceeds the configured limit");
-            }
-        }
-    }
-
-    // 整表清空之后记录里的 extra 与「业务方法本来就没写 extra」完全同形，审计方无从分辨，
-    // 所以清空必须留痕；否则这段数据就是静默丢失的。
-    private void dropExtra(Map<String, Object> extra, String reason) {
-        int droppedKeys = extra.size();
-        extra.clear();
-        warnQuietly(() -> log.warn("operate-log: extra dropped entirely because {}; {} key(s) lost.",
-                reason, droppedKeys));
-    }
-
-    private ExtraEntry measureExtraEntry(String key, Object value) {
-        String serializedEntry = this.serializer.serialize(Collections.singletonMap(key, value));
-        if (serializedEntry == null || UNSERIALIZABLE_SENTINEL.equals(serializedEntry)) {
-            return null;
-        }
-        int serializedValueLength = 0;
-        if (value instanceof String) {
-            String serializedValue = this.serializer.serialize(value);
-            if (serializedValue == null || UNSERIALIZABLE_SENTINEL.equals(serializedValue)) {
-                return null;
-            }
-            serializedValueLength = serializedValue.length();
-        }
-        return new ExtraEntry(key, value, serializedEntry.length(), serializedValueLength);
-    }
-
-    private String shortenSerializedString(String value, int maxSerializedLength) {
-        int low = 0;
-        int high = value.length();
-        String shortened = null;
-        while (low <= high) {
-            int middle = (low + high) >>> 1;
-            String candidate = PayloadPolicy.truncate(value, middle);
-            String serialized = this.serializer.serialize(candidate);
-            if (serialized != null && serialized.length() <= maxSerializedLength) {
-                shortened = candidate;
-                low = middle + 1;
-            } else {
-                high = middle - 1;
-            }
-        }
-        return shortened;
-    }
-
-    private static final class ExtraEntry {
-        private final String key;
-        private Object value;
-        private int serializedLength;
-        private int serializedValueLength;
-
-        private ExtraEntry(String key, Object value, int serializedLength, int serializedValueLength) {
-            this.key = key;
-            this.value = value;
-            this.serializedLength = serializedLength;
-            this.serializedValueLength = serializedValueLength;
-        }
-
-        private void update(Object value, int serializedValueLength) {
-            this.serializedLength += serializedValueLength - this.serializedValueLength;
-            this.value = value;
-            this.serializedValueLength = serializedValueLength;
-        }
-    }
-
-    private static final class LimitedStringWriter extends StringWriter {
-        private final int limit;
-        @Getter(AccessLevel.PRIVATE)
-        private boolean truncated;
-
-        private LimitedStringWriter(int limit) {
-            // limit<=0（不截断）同样按 8192 预分配：初始 256 会让大堆栈多次扩容拷贝，高频异常场景放大 GC 压力
-            super(limit > 0 ? Math.min(limit, 8192) : 8192);
-            this.limit = limit;
-        }
-
-        @Override
-        public void write(int c) {
-            if (this.limit <= 0 || getBuffer().length() < this.limit) {
-                super.write(c);
-            } else {
-                this.truncated = true;
-            }
-        }
-
-        @Override
-        public void write(char[] cbuf, int off, int len) {
-            if (this.limit <= 0) {
-                super.write(cbuf, off, len);
-                return;
-            }
-            int remaining = this.limit - getBuffer().length();
-            if (remaining > 0) {
-                super.write(cbuf, off, Math.min(len, remaining));
-            }
-            if (len > remaining) {
-                this.truncated = true;
-            }
-        }
-
-        @Override
-        public void write(String str, int off, int len) {
-            if (this.limit <= 0) {
-                super.write(str, off, len);
-                return;
-            }
-            int remaining = this.limit - getBuffer().length();
-            if (remaining > 0) {
-                super.write(str, off, Math.min(len, remaining));
-            }
-            if (len > remaining) {
-                this.truncated = true;
-            }
-        }
-    }
 }

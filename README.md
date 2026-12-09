@@ -15,7 +15,7 @@
 - **怎么操作的**（HTTP 请求方法 / URL / 参数 / 响应 / 客户端 IP / User-Agent）
 - **结果如何**（成功 / 失败、耗时、异常类型与堆栈、traceId 透传宿主 MDC）
 
-默认配置下以单行 JSON 输出到 SLF4J；日志 JSON 的实际形态（缩进、日期格式、null 字段、字段命名）由宿主 `ObjectMapper` 决定。业务方可通过扩展点替换为任意落地方式（数据库、MQ、ES、审计系统等）。
+默认 Handler 使用组件专用的 Jackson `ObjectMapper`，通过 SLF4J 输出单行 JSON。业务方可通过扩展点替换落地方式（数据库、MQ、ES、审计系统等）。
 
 ---
 
@@ -30,9 +30,9 @@
 | 敏感数据脱敏 | **默认关闭**；开启后按方法参数名、JSON 字段名、URL 查询参数名和异常文本中的字段名脱敏，字段与替换文本可配置 |
 | 全链路关联 | traceId **只从 MDC 透传，不自造**（`operate-log.trace-id-mdc-key`，默认 `traceId`，对齐 Sleuth / Micrometer / OTel 等链路追踪体系）；MDC 无值时该字段为 `null`。本组件从不写入或清理宿主 MDC |
 | 异常安全 | 日志侧故障降级，业务异常原样透传；组件诊断以 warn / debug 记录故障阶段与异常类型 |
-| 载荷防护 | `requestBody` / `responseBody` / `requestHeaders` / `requestQuery` / `userAgent` / `errorMessage` / `errorStack` 最大长度可配，超限截断打标记（标记计入上限，结果长度恒 `<=` 配置值）；文件 / 流 / Servlet 容器 / 字节数组等不宜序列化的值，在**顶层入参与顶层返回值**两侧都自动替换为 `<IGNORED:类型>` 占位符（`byte[]` 的占位符是 `<IGNORED:[B>`，JVM 数组类名没有结尾方括号）；嵌套 `Iterator` / `BaseStream` 由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 仍按宿主 mapper 的规则序列化；序列化失败逐元素降级，单个坏参数不拖垮整条记录 |
+| 载荷防护 | `requestBody` / `responseBody` / `requestHeaders` / `requestQuery` / `userAgent` / `errorMessage` / `errorStack` 最大长度可配，超限截断打标记（标记计入上限，结果长度恒 `<=` 配置值）；文件 / 流 / Servlet 容器 / 字节数组等不宜序列化的值，在**顶层入参与顶层返回值**两侧都自动替换为 `<IGNORED:类型>` 占位符（`byte[]` 的占位符是 `<IGNORED:[B>`，JVM 数组类名没有结尾方括号）；嵌套 `Iterator` / `BaseStream` 由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 默认编码为 Base64；序列化失败逐元素降级，单个坏参数不拖垮整条记录 |
 | 自定义字段 | 业务方法与 Resolver 内通过 `OperateLogContextHolder#putExtra` 向当前日志记录追加任意字段（`extra`），无需扩展记录模型 |
-| 宿主零污染 | 不注册任何 `ObjectMapper` bean，宿主 `spring.jackson.*` 与自定义 `Module` 不受影响；脱敏默认关闭，开启时内置默认字段始终生效、配置只追加不移除 |
+| 宿主零污染 | 默认日志组件共用独立的 `ObjectMapper`，无需宿主提供 mapper，也不注册为 Spring Bean。宿主 `spring.jackson.*` 与自定义 `Module` 照常用于宿主序列化。脱敏默认关闭，开启时内置默认字段始终生效、配置只追加不移除 |
 | 可插拔扩展点 | Handler / 操作人解析 / HTTP 上下文解析 / 序列化 / 脱敏 / SpEL 引擎 / 载荷策略全部可替换（`@ConditionalOnMissingBean` 自动让位） |
 | 异常降级 | 操作人、HTTP 上下文解析失败时降级为 `null`，SpEL 表达式求值失败按方向降级（condition 视为通过、模板输出原文），日志其余字段照常记录 |
 
@@ -40,7 +40,7 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| `operate-log-core` | 核心：注解、AOP 切面、上下文模型（含 `extra` 自定义字段通道）、SpEL 引擎、序列化、脱敏、载荷防护（PayloadPolicy）、Handler / Resolver 扩展点。Java 8 基线；Spring、SLF4J、Jackson 为 `optional`（版本由宿主 Boot 决定），aspectjweaver / commons-lang3 以 compile 传递（宿主不必然提供）。日志 JSON 复用宿主 `ObjectMapper` |
+| `operate-log-core` | 核心：注解、AOP 切面、上下文模型（含 `extra` 自定义字段通道）、SpEL 引擎、序列化、脱敏、载荷防护（PayloadPolicy）、Handler / Resolver 扩展点。Java 8 基线；Spring、SLF4J、Jackson 为 `optional`（版本由宿主 Boot 决定），aspectjweaver / commons-lang3 以 compile 传递（宿主不必然提供） |
 | `operate-log-spring-boot-starter` | Boot 2.x / 3.x 双栈自动装配：`javax` / `jakarta` 两套 Servlet 解析实现按 classpath 自动选择，非 Web 环境兜底。Java 8 字节码，Boot 相关依赖全部 `provided` 零传递 |
 | `operate-log-test-boot2` | Boot 2.x 可运行示例（`javax` 栈冒烟） |
 | `operate-log-test-boot3` | Boot 3.x 可运行示例与全部集成用例（`jakarta` 栈，JDK 17+ 时自动纳入构建） |
@@ -59,8 +59,11 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
 </dependency>
 ```
 
-> 日志 JSON 复用宿主 `ObjectMapper`（Boot Web 默认已有）。**Starter 不注册任何 `ObjectMapper` bean**：自动配置按类名排序时本组件排在 Boot 的 `JacksonAutoConfiguration` 之前，一旦注册就会顶掉宿主的 `spring.jackson.*` 与自定义 `Module`，波及宿主自身的 MVC 序列化；日志侧只取宿主 mapper 的防御性副本。宿主自定义的 `spring.jackson.*`（如 `INDENT_OUTPUT`、`WRITE_DATES_AS_TIMESTAMPS`、`NON_NULL`、命名策略）也会作用于日志 JSON；文中关于“单行 / ISO-8601 / 保留 null”的描述均以 Boot 默认 Jackson 配置为准。
-> 日志侧副本会补注册 `JavaTimeModule`。没有 `ObjectMapper` Bean 时使用日志专用 Mapper；多个候选且无法选定时也使用专用 Mapper，并记录一条告警。若希望沿用某个候选的配置，可将它设为 `@Primary`。
+> 默认序列化器、脱敏器和 Handler 共用组件内部的 `ObjectMapper`，内置 `JavaTimeModule` 和迭代器、流的占位符支持。该实例不注册为 Spring Bean。宿主的 `spring.jackson.*`、`@Primary` mapper 和自定义 `Module` 不会改变默认日志 JSON。
+>
+> 从复用宿主 mapper 的版本升级时，这是 **日志格式的破坏性变更**。若下游依赖旧版继承的命名、日期格式、缩进、字段包含或自定义序列化规则，可用 `OperateLogHandler` 定制整条记录，并用 `OperateLogSerializer` 和 `SensitiveDataMasker` 定制载荷及脱敏后的 JSON。如果旧 mapper 用过滤器或自定义序列化器排除了敏感字段，请在日志 DTO 或相应扩展点保留过滤规则。
+>
+> 接收 `ObjectMapper` 的旧构造器已移除。手动创建默认实现的应用需要改用 `DefaultOperateLogSerializer()` 或 `DefaultOperateLogSerializer(int)`、`DefaultSensitiveDataMasker(Set<String>, String)`、`DefaultOperateLogHandler()`，并重新编译。直接使用 core 时，运行时需提供 Jackson 2 的 `jackson-databind` 和 `jackson-datatype-jsr310`。
 >
 > **非 Web 应用**可同时引入 `spring-boot-starter-aop` 和 `spring-boot-starter-json`。HTTP 字段为 `null`；缺少 Jackson 2 的 `jackson-databind` 或 `jackson-datatype-jsr310` 时，Starter 跳过自动配置，宿主仍可启动。可开启 Boot 的 `debug` 查看条件报告。
 
@@ -77,7 +80,7 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
 public UserVO query(@PathVariable String userId) { ... }
 ```
 
-在 Boot 默认 Jackson 配置下，方法执行后控制台即输出单行 JSON：
+方法执行后，默认 Handler 通过 SLF4J 输出如下的单行 JSON。
 
 ```text
 operate-log={"traceId":null,"application":"order-app","environment":"prod","version":"1.0.0","module":"user","operation":"query","operationType":"QUERY","description":"查询用户 42","businessId":"42","operatorUserId":"10001","operatorUserAccount":"demo","operatorUserName":"演示用户","requestMethod":"GET","requestUrl":"http://localhost:8080/demo/42","requestUri":"/demo/42","requestQuery":null,"requestHeaders":null,"requestBody":"[\"42\"]","responseBody":"{\"userId\":\"42\",\"message\":\"ok\"}","clientIp":"127.0.0.1","userAgent":"curl/8.21.0","success":true,"costTime":4,"startTime":"...","endTime":"...","errorType":null,"errorMessage":null,"errorStack":null,"extra":null}
@@ -248,7 +251,7 @@ operate-log:
 | `operate-log.payload.max-response-length` | `0` | `responseBody` 最大字符数，`<=0` 不截断；标记同上计入上限 |
 | `operate-log.payload.max-error-length` | `0` | `errorStack` / `errorMessage` 最大字符数，`<=0` 不截断 |
 | `operate-log.payload.max-extra-length` | `0` | `extra` 整体 JSON 的最大字符数，`<=0` 不截断（与其他三项载荷上限一致）；超限时按单条实际 JSON 长度缩减：`String` 二分截短并保留 `...[truncated]` 标记，非 `String` 按实际大小移除，保留项类型不变；最终结果严格不超过上限 |
-| `operate-log.payload.ignore-types` | 19 项内置 | 在内置安全类型之外**追加**序列化时跳过的类型（全限定类名，父类/接口命中即算），仅对**顶层入参与顶层返回值**生效，命中后替换为 `<IGNORED:类型简名>`；嵌套 `Iterator` / `BaseStream` 仍由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 不由此配置过滤，仍按宿主 mapper 的规则序列化。内置集合包含 `Iterator` 和 `BaseStream`，无法通过配置移除，如需不同集合请注册自定义 `PayloadPolicy` bean。字节数组的 JVM 内部名为 `[B`，YAML 里须写成 `- "[B"`（不加引号会被当成流式序列而解析失败） |
+| `operate-log.payload.ignore-types` | 19 项内置 | 在内置安全类型之外**追加**序列化时跳过的类型（全限定类名，父类/接口命中即算），仅对**顶层入参与顶层返回值**生效，命中后替换为 `<IGNORED:类型简名>`；嵌套 `Iterator` / `BaseStream` 仍由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 不由此配置过滤，默认编码为 Base64。内置集合包含 `Iterator` 和 `BaseStream`，无法通过配置移除，如需不同集合请注册自定义 `PayloadPolicy` bean。字节数组的 JVM 内部名为 `[B`，YAML 里须写成 `- "[B"`（不加引号会被当成流式序列而解析失败） |
 
 > **升级提示**：`payload.ignore-types` 已从“整体替换”改为“追加”，内置安全防护无法再通过配置移除；必须自定义完整集合时，请改注册 `PayloadPolicy` bean。
 
@@ -274,11 +277,11 @@ operate-log:
 | `clientIp` / `userAgent` | HTTP 请求 | 客户端 IP（含代理解析）、User-Agent |
 | `success` | 运行时 | 方法是否正常返回 |
 | `costTime` | 运行时 | 耗时（毫秒） |
-| `startTime` / `endTime` | 运行时 | 起止时间（`Instant`，Boot 默认 Jackson 配置下为 ISO-8601） |
+| `startTime` / `endTime` | 运行时 | 起止时间（`Instant`，默认输出 ISO-8601 字符串） |
 | `errorType` / `errorMessage` / `errorStack` | 运行时 | 异常类名 / message / 堆栈（message 与堆栈按 `payload.max-error-length` 截断），正常时为 `null` |
 | `extra` | `OperateLogContextHolder#putExtra`（业务方法内 / 各 Resolver 内） | 业务自定义字段（Map），写入后随记录落地；**由开发者主动写入，本组件不对其脱敏**（脱敏需要字段的业务语义，工具无法代判，硬猜只会误伤），请勿往 `extra` 里放密码 / token 等敏感数据；坏值（循环引用 / getter 抛错）降级为 `<UNSERIALIZABLE:类型>` 占位、不拖垮整条日志，并按 `payload.max-extra-length` 的实际 JSON 长度规则限长；未写入时为 `null` |
 
-> 在 Boot 默认 Jackson 配置下，所有可能为 `null` 的字段在 JSON 中保留为 `null` 值，便于下游解析 schema 稳定；宿主若配置 `spring.jackson.default-property-inclusion=non_null` 等，日志 JSON 可能省略 null 字段。
+> 默认 Handler 在 JSON 中保留值为 `null` 的日志字段，字段名与表中一致。
 > `requestBody` / `responseBody` / `requestHeaders` / `requestQuery` / `userAgent` / `errorMessage` / `errorStack` 均受 `payload.*` 长度上限保护，超限截断。
 
 ## 为什么没有 `httpStatus`
@@ -318,11 +321,11 @@ Filter → DispatcherServlet → Interceptor#preHandle
 
 | 扩展点 | 默认实现 | 用途 |
 | --- | --- | --- |
-| `OperateLogHandler` | `DefaultOperateLogHandler`（SLF4J INFO 输出 JSON，前缀 `operate-log=`；Boot 默认 Jackson 配置下为单行） | 替换日志落地方式：写数据库 / MQ / ES / 审计系统 |
+| `OperateLogHandler` | `DefaultOperateLogHandler`（通过 SLF4J INFO 输出单行 JSON，前缀 `operate-log=`） | 替换日志落地方式：写数据库 / MQ / ES / 审计系统 |
 | `OperatorResolver` | 匿名（返回 `null`） | 对接登录态，提供 `userId` / `userAccount` / `userName` |
 | `HttpContextResolver` | Starter 内置（`javax` / `jakarta` 自动选择） | 定制 HTTP 上下文采集（如接入非 Servlet 容器） |
 | `ClientIpResolver` | Starter 内置（含 `trust-proxy` 逻辑） | 定制客户端 IP 解析策略 |
-| `OperateLogSerializer` | `DefaultOperateLogSerializer`（宿主 `ObjectMapper`） | 更换序列化器（如 Gson、自定义日期格式） |
+| `OperateLogSerializer` | `DefaultOperateLogSerializer`（日志专用 `ObjectMapper`） | 更换序列化器（如 Gson、自定义日期格式） |
 | `SensitiveDataMasker` | `DefaultSensitiveDataMasker`（方法入参、JSON、查询串、异常文本） | 定制脱敏规则（如手机号部分掩码 `138****1234`） |
 | `SpelEngine` | `DefaultSpelEngine`（每次调用重新解析表达式；`new DefaultSpelEngine(false)` 可整体直通） | 定制表达式引擎（如增加自定义函数） |
 | `PayloadPolicy` | 按 `operate-log.payload.*` 组装 | 定制载荷防护（自定义截断 / 忽略类型逻辑，注册 Bean 即覆盖） |
@@ -365,9 +368,9 @@ public OperateLogHandler operateLogHandler(OperateLogJdbcRepository repository) 
 
 ```java
 @Bean
-public SensitiveDataMasker operateLogSensitiveDataMasker(ObjectMapper objectMapper) {
+public SensitiveDataMasker operateLogSensitiveDataMasker() {
     Set<String> fields = new HashSet<String>(Arrays.asList("mobile", "phone"));
-    SensitiveDataMasker base = new DefaultSensitiveDataMasker(objectMapper, fields, null);
+    SensitiveDataMasker base = new DefaultSensitiveDataMasker(fields, null);
     return new SensitiveDataMasker() {
         @Override
         public String mask(String content) {
@@ -469,7 +472,7 @@ OperateLogAspect @Around 拦截
 | --- | --- | --- | --- |
 | Spring Boot 2.x | **2.2+ 全 2.x 线** | **Boot 2.7.18**（JDK 8 起，17 / 21 亦可） | 自动配置经 `spring.factories` 注册（Boot 2 全系一致）；2.0 / 2.1 理论可用（Spring < 5.2 忽略 `proxyBeanMethods` 属性，仅退化为 CGLIB 全代理），未列入认证范围；1.x 不支持 |
 | Spring Boot 3.x | **3.0 – 3.5 全 3.x 线** | **Boot 3.3.13**（JDK 17+，由 `boot3-test` profile 自动纳入） | `AutoConfiguration.imports` 注册机制自 3.0 起一致；所用 Spring / Servlet API 均为跨小版本稳定面 |
-| Spring Boot 4.x | 未认证 | — | Boot 4 默认 Jackson 3（`tools.jackson`），与本组件使用的 `com.fasterxml.jackson` 不是同一套 API，需自行提供 Jackson 2 `ObjectMapper` 或自定义序列化扩展点 |
+| Spring Boot 4.x | 未认证 | — | Boot 4 默认使用 Jackson 3（`tools.jackson`）。本组件的自动配置需要 Jackson 2（`com.fasterxml.jackson`）的 `jackson-databind` 和 `jackson-datatype-jsr310` 依赖 |
 
 - **JDK**：发布物字节码为 Java 8，任意 Boot 2 宿主 JDK ≥ 8；Boot 3 宿主跟随
   Spring Framework 6 要求 JDK ≥ 17。

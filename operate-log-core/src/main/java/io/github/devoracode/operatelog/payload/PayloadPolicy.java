@@ -16,9 +16,14 @@ import java.util.Set;
 /**
  * 载荷防护策略：大字段截断 + 序列化忽略类型过滤。
  *
- * <p>忽略类型按<b>全限定类名</b>匹配父类链与全部接口（含传递接口），
- * 配置接口名即可覆盖所有实现类。直接构造时按传入集合精确生效；
- * 需要内置安全基线时使用 {@link #createWithSafetyDefaults}。</p>
+ * <p>忽略类型按<b>全限定类名</b>匹配父类链与全部接口（含传递接口），配置接口名即可覆盖所有
+ * 实现类；命中后替换为 {@code <IGNORED:命中类型短名>}，短名取命中的接口 / 父类而非运行时实现类。
+ * 直接构造时按传入集合精确生效；需要内置安全基线时使用 {@link #createWithSafetyDefaults}。</p>
+ *
+ * <p>截断额度含 {@code ...[truncated]} 标记，各上限 {@code <= 0} 表示不截断；
+ * {@code extra} 的限长不走整串截断，而由切面侧按 JSON 长度逐值收缩。</p>
+ *
+ * @since 1.0.0
  */
 public class PayloadPolicy {
     private static final String TRUNCATED_SUFFIX = "...[truncated]";
@@ -122,6 +127,7 @@ public class PayloadPolicy {
      *
      * @param value 待过滤的单值，可为 {@code null}
      * @return 占位符字符串，或未命中时返回 {@code value} 本身
+     * @since 1.1.0
      */
     public Object filterValue(Object value) {
         if (value == null || this.ignoredTypes.isEmpty()) {
@@ -134,18 +140,42 @@ public class PayloadPolicy {
         return "<IGNORED:" + ClassUtils.getShortName(ignoredType) + ">";
     }
 
+    /**
+     * 按 {@code payload.max-request-length} 截断请求载荷。
+     *
+     * @param value 待截断文本，可为 {@code null}
+     * @return 截断结果；无需截断时原样返回 {@code value}
+     */
     public String truncateRequest(String value) {
         return truncate(value, this.maxRequestLength);
     }
 
+    /**
+     * 按 {@code payload.max-response-length} 截断响应载荷。
+     *
+     * @param value 待截断文本，可为 {@code null}
+     * @return 截断结果；无需截断时原样返回 {@code value}
+     */
     public String truncateResponse(String value) {
         return truncate(value, this.maxResponseLength);
     }
 
+    /**
+     * 按 {@code payload.max-error-length} 截断错误堆栈。
+     *
+     * @param value 待截断文本，可为 {@code null}
+     * @return 截断结果；无需截断时原样返回 {@code value}
+     */
     public String truncateErrorStack(String value) {
         return truncate(value, this.maxErrorLength);
     }
 
+    /**
+     * 按 {@code payload.max-error-length} 截断错误信息，与 {@link #truncateErrorStack(String)} 共用额度。
+     *
+     * @param value 待截断文本，可为 {@code null}
+     * @return 截断结果；无需截断时原样返回 {@code value}
+     */
     public String truncateErrorMessage(String value) {
         return truncate(value, this.maxErrorLength);
     }
@@ -172,6 +202,7 @@ public class PayloadPolicy {
      * @param value 脱敏后的堆栈前缀，可为 {@code null}
      * @param maxLength 含截断标记在内的长度上限，无法容纳标记时只保留前缀
      * @return 可交给 {@link #truncateErrorStack(String)} 继续处理的堆栈
+     * @since 1.1.2
      */
     public static String markCapturedStackTruncated(String value, int maxLength) {
         return truncate(value, maxLength, true);

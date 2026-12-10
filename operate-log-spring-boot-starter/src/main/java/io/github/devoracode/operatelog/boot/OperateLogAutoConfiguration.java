@@ -24,12 +24,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.type.AnnotatedTypeMetadata;
+import org.springframework.util.ClassUtils;
 
 /**
  * 操作日志自动配置（Boot 2.x / 3.x 双栈通用）。本类做总开关与属性绑定，
- * 并定义与 Servlet 栈无关的通用组件；三个 Servlet 栈配置作为成员类内联。
+ * 定义与 Servlet 栈无关的通用组件，并内联 Servlet 栈探测（{@code ServletStack}）、
+ * 互斥条件（{@code ServletStackCondition}）与三个栈配置。
  *
  * <p>三个 Servlet 配置的条件两两互斥，以宿主 Spring Web 使用的 Servlet API 为准。
  * 无匹配的 Servlet 栈时使用空实现；切面只依赖 {@link HttpContextResolver} /
@@ -41,8 +46,6 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>默认序列化器、脱敏器和处理器共用日志专用 {@code ObjectMapper}。
  * 该实例独立于宿主 Jackson 配置，不注册为 Spring Bean。</p>
- *
- * <p>Servlet 栈探测与互斥条件见同包内的 {@code ServletStackCondition}。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(OperateLogProperties.class)
@@ -244,4 +247,66 @@ public class OperateLogAutoConfiguration {
         }
     }
 
+    // 宿主 Spring Web 编译时依赖的 Servlet API 栈；ServletStackCondition 据此两两互斥。
+    private enum ServletStack {
+        JAKARTA("jakarta.servlet"), JAVAX("javax.servlet"), NONE(null);
+
+        private final String servletPackage;
+
+        ServletStack(String servletPackage) {
+            this.servletPackage = servletPackage;
+        }
+
+        private static ServletStack detect(ClassLoader classLoader) {
+            try {
+                // Servlet API 并存时，以宿主 Spring 编译时使用的监听器接口为准。
+                Class<?> listener = ClassUtils.forName(
+                        "org.springframework.web.context.request.RequestContextListener", classLoader);
+                for (Class<?> listenerInterface : listener.getInterfaces()) {
+                    for (ServletStack stack : values()) {
+                        String api = stack.servletPackage;
+                        if (api != null && listenerInterface.getName().equals(api + ".ServletRequestListener")
+                                && ClassUtils.isPresent(api + ".http.HttpServletRequest", classLoader)) {
+                            return stack;
+                        }
+                    }
+                }
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // 非 Web 宿主可能缺少 Spring Web 或其对应的 Servlet API。
+            }
+            return NONE;
+        }
+    }
+
+    // Servlet 栈条件：仅当宿主 Spring Web 使用匹配的 Servlet API 时命中，三者两两互斥。
+    private abstract static class ServletStackCondition implements Condition {
+        private final ServletStack expected;
+
+        ServletStackCondition(ServletStack expected) {
+            this.expected = expected;
+        }
+
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return ServletStack.detect(context.getClassLoader()) == this.expected;
+        }
+
+        static final class Jakarta extends ServletStackCondition {
+            Jakarta() {
+                super(ServletStack.JAKARTA);
+            }
+        }
+
+        static final class Javax extends ServletStackCondition {
+            Javax() {
+                super(ServletStack.JAVAX);
+            }
+        }
+
+        static final class Fallback extends ServletStackCondition {
+            Fallback() {
+                super(ServletStack.NONE);
+            }
+        }
+    }
 }

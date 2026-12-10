@@ -7,7 +7,6 @@ import io.github.devoracode.operatelog.boot.servlet.javax.JavaxClientIpResolver;
 import io.github.devoracode.operatelog.boot.servlet.javax.JavaxHttpContextResolver;
 import io.github.devoracode.operatelog.handler.DefaultOperateLogHandler;
 import io.github.devoracode.operatelog.handler.OperateLogHandler;
-import io.github.devoracode.operatelog.model.HttpContext;
 import io.github.devoracode.operatelog.payload.PayloadPolicy;
 import io.github.devoracode.operatelog.resolver.AnonymousOperatorResolver;
 import io.github.devoracode.operatelog.resolver.ClientIpResolver;

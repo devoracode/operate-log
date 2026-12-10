@@ -13,6 +13,15 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.function.Predicate;
 
+/**
+ * JSON 载荷脱敏：在 Jackson JSON 树上，把命中敏感字段名的节点值替换为替换文本。
+ *
+ * <p>只按字段名匹配（由外部传入的判定决定），不做启发式识别；对象与数组递归处理，
+ * 命中即整棵子树的值被替换。输入为空串 / 空白 / 整段序列化失败标记时原样返回；
+ * 解析或回写失败时降级为 {@code <MASKED>}，避免明文外泄。</p>
+ *
+ * @since 1.1.3
+ */
 final class JsonPayloadMasking {
     private static final Logger LOGGER = LoggerFactory.getLogger(DefaultSensitiveDataMasker.class);
     private static final String INVALID_PAYLOAD = "<MASKED>";
@@ -25,6 +34,16 @@ final class JsonPayloadMasking {
         this.maskText = maskText;
     }
 
+    /**
+     * 脱敏一段 JSON 文本。
+     *
+     * <p>输入为 {@code null} / 空白 / 整段序列化失败标记（{@code <UNSERIALIZABLE>}）时原样返回；
+     * 无命中时也原样返回同一实例。解析或回写失败时降级为 {@code <MASKED>}，只记 debug 不外抛——
+     * 脱敏失败不能拖垮业务调用。</p>
+     *
+     * @param content 已序列化的 JSON 载荷，可为 {@code null}
+     * @return 脱敏后的 JSON；无需处理或无命中时原样返回
+     */
     String mask(String content) {
         if (StringUtils.isBlank(content) || OperateLogConstants.UNSERIALIZABLE.equals(content)) {
             return content;
@@ -43,9 +62,12 @@ final class JsonPayloadMasking {
     }
 
     /**
-     * 递归遍历 {@link JsonNode} 树，命中字段名时将值替换为 maskText。
+     * 递归遍历 JSON 树，命中字段名时把值整体替换为替换文本。
      *
-     * @return 是否发生过替换，据此决定要不要重写整段 JSON
+     * <p>对象逐字段判断，数组逐元素下沉，其它节点（含 {@code null} 与 missing 节点）不改动。</p>
+     *
+     * @param node 待遍历的节点，可为 {@code null}
+     * @return 是否发生过替换；据此决定要不要重写整段 JSON
      */
     private boolean maskNode(JsonNode node) {
         if (node == null || node.isNull() || node.isMissingNode()) {
@@ -64,6 +86,12 @@ final class JsonPayloadMasking {
         return false;
     }
 
+    /**
+     * 处理对象节点：字段名命中则整值替换，否则递归下沉到字段值。
+     *
+     * @param object 待处理的对象节点，非 {@code null}
+     * @return 是否发生过替换
+     */
     private boolean maskObject(ObjectNode object) {
         boolean changed = false;
         Iterator<Map.Entry<String, JsonNode>> fields = object.fields();

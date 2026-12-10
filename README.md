@@ -444,11 +444,11 @@ OperateLogAspect @Around 拦截
 | Spring Boot 2.x（JDK 8+） | `javax.servlet` | `...boot.servlet.javax` 栈 | `META-INF/spring.factories` |
 | Spring Boot 3.x（JDK 17+） | `jakarta.servlet` | `...boot.servlet.jakarta` 栈 | `META-INF/spring/...AutoConfiguration.imports` |
 
-- 装配结构：四个内部配置类，Servlet 栈的条件**两两互斥**：
+- 装配结构：与栈无关的 Bean 直接定义在入口类，Servlet 栈配置内联为成员类，其条件**两两互斥**：
 
   ```text
   OperateLogAutoConfiguration              operate-log.enabled 总开关 + 属性绑定
-  ├── CommonConfiguration                   与栈无关：Serializer / Masker / SpelEngine / PayloadPolicy / Handler / Aspect
+  │   与栈无关的 Bean 直接定义在本类：Serializer / Masker / SpelEngine / PayloadPolicy / Handler / Aspect
   ├── JakartaServletConfiguration           Spring Web 使用 jakarta.servlet
   ├── JavaxServletConfiguration             Spring Web 使用 javax.servlet
   └── FallbackConfiguration                 无可用的 Servlet 栈

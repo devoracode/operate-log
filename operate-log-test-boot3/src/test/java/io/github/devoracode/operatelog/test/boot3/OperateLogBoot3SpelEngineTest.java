@@ -4,6 +4,7 @@ import io.github.devoracode.operatelog.context.OperateLogContext;
 import io.github.devoracode.operatelog.spel.DefaultSpelEngine;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -89,6 +90,18 @@ class OperateLogBoot3SpelEngineTest {
         }
         // 条件入口按同一方向降级：失败视为通过（宁可多记不可漏记），不抛异常
         assertTrue(engine.evaluateBoolean("#p0.class != null", context));
+    }
+
+    @Test
+    void contextViewExposesStateWithoutInternalHandles() throws Exception {
+        DefaultSpelEngine engine = new DefaultSpelEngine(true);
+        Method method = OperateLogBoot3SpelEngineTest.class.getDeclaredMethod(
+                "contextViewExposesStateWithoutInternalHandles");
+        OperateLogContext context = new OperateLogContext(null, null, method, new Object(), new Object[]{"a-value"});
+
+        assertNull(engine.evaluate("#context.target", context), "#context 不得暴露 target");
+        assertNull(engine.evaluate("#context.method", context), "#context 不得暴露 method");
+        assertEquals("a-value", engine.evaluate("#context.arguments[0]", context));
     }
 
     @Test

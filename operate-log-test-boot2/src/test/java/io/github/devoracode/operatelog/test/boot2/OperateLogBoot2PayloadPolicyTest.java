@@ -1,5 +1,6 @@
 package io.github.devoracode.operatelog.test.boot2;
 
+import io.github.devoracode.operatelog.payload.PayloadLimits;
 import io.github.devoracode.operatelog.payload.PayloadPolicy;
 import org.junit.jupiter.api.Test;
 
@@ -13,6 +14,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class OperateLogBoot2PayloadPolicyTest {
+
+    @Test
+    void limitsValueObjectDrivesTruncation() {
+        PayloadLimits limits = new PayloadLimits(20, 21, 22, 23);
+        PayloadPolicy policy = new PayloadPolicy(limits, Collections.<String>emptySet());
+
+        assertEquals(20, limits.getMaxRequestLength());
+        assertEquals(23, limits.getMaxExtraLength());
+        assertEquals(22, policy.getMaxErrorLength());
+        assertEquals(23, policy.getMaxExtraLength());
+        assertEquals(20, policy.truncateRequest("0123456789012345678901234567890").length());
+    }
 
     @Test
     void diamondInterfaceGraphVisitsEachInterfaceOnce() throws Exception {

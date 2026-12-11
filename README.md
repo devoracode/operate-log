@@ -75,7 +75,8 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
         operation = "query",
         type = OperateType.QUERY,
         description = "查询用户 #{#userId}",
-        businessId = "#userId")
+        businessId = "#userId",
+        recordResponse = true)
 @GetMapping("/{userId}")
 public UserVO query(@PathVariable String userId) { ... }
 ```

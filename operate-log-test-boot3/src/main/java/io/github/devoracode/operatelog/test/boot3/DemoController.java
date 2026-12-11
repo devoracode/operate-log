@@ -129,6 +129,26 @@ public class DemoController {
         return result;
     }
 
+    /** {@code recordOn} 与 {@code condition} 取交集：任一不满足都不产出记录。 */
+    @OperateLog(module = "demo", operation = "conditional-success", recordOn = RecordOn.SUCCESS,
+            condition = "#tag != 'skip'")
+    @GetMapping("/conditional-success")
+    public Map<String, Object> conditionalSuccess(@RequestParam(defaultValue = "go") String tag) {
+        if ("boom".equals(tag)) {
+            throw new IllegalStateException("conditional-success failure");
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("tag", tag);
+        return result;
+    }
+
+    /** {@code recordOn=ERROR} 的正常返回路径：不应产出记录。 */
+    @OperateLog(module = "demo", operation = "error-only-ok", recordOn = RecordOn.ERROR)
+    @GetMapping("/error-only-ok")
+    public Map<String, Object> errorOnlyOk() {
+        return java.util.Collections.<String, Object>singletonMap("ok", true);
+    }
+
     /** 嵌套标注：内外层各产一条记录，{@code extra} 互不污染，内层结束恢复外层上下文。 */
     @OperateLog(module = "demo", operation = "outer", recordResponse = true)
     @GetMapping("/nested/{userId}")

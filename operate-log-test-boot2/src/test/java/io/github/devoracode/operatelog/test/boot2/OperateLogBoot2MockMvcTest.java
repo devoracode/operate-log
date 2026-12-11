@@ -238,6 +238,36 @@ class OperateLogBoot2MockMvcTest {
         assertEquals(1, countRecords(), "condition 求值为 true 时应产出一条记录");
     }
 
+    @Test
+    void recordOnSuccessSuppressesRecordWhenMethodThrows() throws Exception {
+        try {
+            this.mockMvc.perform(get("/demo/conditional-success?tag=boom"));
+        } catch (Exception expected) {
+        }
+        assertEquals(0, countRecords(), "recordOn=SUCCESS 时异常路径不应产出记录");
+    }
+
+    @Test
+    void recordOnErrorSuppressesRecordWhenMethodReturns() throws Exception {
+        this.mockMvc.perform(get("/demo/error-only-ok"));
+        assertEquals(0, countRecords(), "recordOn=ERROR 时正常返回不应产出记录");
+    }
+
+    @Test
+    void conditionAndRecordOnIntersect() throws Exception {
+        this.mockMvc.perform(get("/demo/conditional-success?tag=go"));
+        assertEquals(1, countRecords(), "condition 与 recordOn 同时通过时应记录");
+
+        this.mockMvc.perform(get("/demo/conditional-success?tag=skip"));
+        assertEquals(1, countRecords(), "condition=false 时必须压过 recordOn=SUCCESS");
+
+        try {
+            this.mockMvc.perform(get("/demo/conditional-success?tag=boom"));
+        } catch (Exception expected) {
+        }
+        assertEquals(1, countRecords(), "recordOn=SUCCESS 失败时即使 condition 通过也不应记录");
+    }
+
     // ==================== 载荷防护 ====================
 
     @Test

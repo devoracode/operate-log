@@ -1,6 +1,5 @@
 package io.github.devoracode.operatelog.payload;
 
-import lombok.Getter;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.util.ClassUtils;
@@ -11,6 +10,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -47,12 +47,7 @@ public class PayloadPolicy {
             "java.util.Iterator",
             "java.util.stream.BaseStream",
             "[B"));
-    private final int maxRequestLength;
-    private final int maxResponseLength;
-    @Getter
-    private final int maxErrorLength;
-    @Getter
-    private final int maxExtraLength;
+    private final PayloadLimits limits;
     private final Set<String> ignoredTypes;
 
     public PayloadPolicy(int maxRequestLength,
@@ -60,11 +55,21 @@ public class PayloadPolicy {
                          int maxErrorLength,
                          int maxExtraLength,
                          Collection<String> ignoredTypes) {
-        this.maxRequestLength = maxRequestLength;
-        this.maxResponseLength = maxResponseLength;
-        this.maxErrorLength = maxErrorLength;
-        this.maxExtraLength = maxExtraLength;
+        this(new PayloadLimits(maxRequestLength, maxResponseLength, maxErrorLength, maxExtraLength), ignoredTypes);
+    }
+
+    public PayloadPolicy(PayloadLimits limits,
+                         Collection<String> ignoredTypes) {
+        this.limits = Objects.requireNonNull(limits, "limits");
         this.ignoredTypes = normalize(ignoredTypes);
+    }
+
+    public int getMaxErrorLength() {
+        return this.limits.getMaxErrorLength();
+    }
+
+    public int getMaxExtraLength() {
+        return this.limits.getMaxExtraLength();
     }
 
     /**
@@ -83,11 +88,27 @@ public class PayloadPolicy {
                                                          int maxErrorLength,
                                                          int maxExtraLength,
                                                          Collection<String> additionalIgnoredTypes) {
+        return createWithSafetyDefaults(
+                new PayloadLimits(maxRequestLength, maxResponseLength, maxErrorLength, maxExtraLength),
+                additionalIgnoredTypes);
+    }
+
+    /**
+     * 创建包含内置序列化防护类型与调用方追加类型的载荷策略。内置防护类型始终生效，
+     * 追加项为空或含重复值时仍保留完整安全基线。
+     *
+     * @param limits 四类载荷长度上限
+     * @param additionalIgnoredTypes 调用方追加的忽略类型，可为 {@code null}
+     * @return 合并内置与追加类型后的策略
+     * @since 1.1.4
+     */
+    public static PayloadPolicy createWithSafetyDefaults(PayloadLimits limits,
+                                                         Collection<String> additionalIgnoredTypes) {
         Set<String> ignoredTypes = new LinkedHashSet<>(SAFETY_DEFAULT_IGNORED_TYPES);
         if (additionalIgnoredTypes != null) {
             ignoredTypes.addAll(additionalIgnoredTypes);
         }
-        return new PayloadPolicy(maxRequestLength, maxResponseLength, maxErrorLength, maxExtraLength, ignoredTypes);
+        return new PayloadPolicy(limits, ignoredTypes);
     }
 
     /**
@@ -147,7 +168,7 @@ public class PayloadPolicy {
      * @return 截断结果；无需截断时原样返回 {@code value}
      */
     public String truncateRequest(String value) {
-        return truncate(value, this.maxRequestLength);
+        return truncate(value, this.limits.getMaxRequestLength());
     }
 
     /**
@@ -157,7 +178,7 @@ public class PayloadPolicy {
      * @return 截断结果；无需截断时原样返回 {@code value}
      */
     public String truncateResponse(String value) {
-        return truncate(value, this.maxResponseLength);
+        return truncate(value, this.limits.getMaxResponseLength());
     }
 
     /**
@@ -167,7 +188,7 @@ public class PayloadPolicy {
      * @return 截断结果；无需截断时原样返回 {@code value}
      */
     public String truncateErrorStack(String value) {
-        return truncate(value, this.maxErrorLength);
+        return truncate(value, this.limits.getMaxErrorLength());
     }
 
     /**
@@ -177,7 +198,7 @@ public class PayloadPolicy {
      * @return 截断结果；无需截断时原样返回 {@code value}
      */
     public String truncateErrorMessage(String value) {
-        return truncate(value, this.maxErrorLength);
+        return truncate(value, this.limits.getMaxErrorLength());
     }
 
     /**

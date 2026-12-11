@@ -100,7 +100,7 @@ public class PayloadPolicy {
      * @param limits 四类载荷长度上限
      * @param additionalIgnoredTypes 调用方追加的忽略类型，可为 {@code null}
      * @return 合并内置与追加类型后的策略
-     * @since 1.1.4
+     * @since 1.2.0
      */
     public static PayloadPolicy createWithSafetyDefaults(PayloadLimits limits,
                                                          Collection<String> additionalIgnoredTypes) {

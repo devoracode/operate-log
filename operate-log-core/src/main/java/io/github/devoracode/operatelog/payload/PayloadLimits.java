@@ -7,7 +7,7 @@ import lombok.Getter;
  *
  * <p>各上限 {@code <= 0} 表示不截断，语义与 {@link PayloadPolicy} 一致。</p>
  *
- * @since 1.1.4
+ * @since 1.2.0
  */
 @Getter
 public class PayloadLimits {

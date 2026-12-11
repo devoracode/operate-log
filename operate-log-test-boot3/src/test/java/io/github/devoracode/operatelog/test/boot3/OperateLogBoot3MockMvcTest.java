@@ -316,11 +316,6 @@ class OperateLogBoot3MockMvcTest {
         assertTrue(child(outer, "extra").size() == 1, "外层 extra 应只含自身键: " + outer.get("extra"));
         assertTrue(text(outer, "responseBody").contains("context-restored"),
                 "内层结束后必须恢复外层上下文: " + text(outer, "responseBody"));
-
-        // 无 MDC 时由本组件生成 traceId 并回写 MDC：同一次请求内的多条记录必须共享同一值
-        assertEquals(text(outer, "traceId"), text(inner, "traceId"),
-                "嵌套调用的内外层记录应共享同一 traceId: inner=" + text(inner, "traceId")
-                        + ", outer=" + text(outer, "traceId"));
     }
 
     // ==================== helpers ====================

@@ -248,11 +248,11 @@ operate-log:
 | `operate-log.mask.enabled` | `false` | 脱敏总开关，**默认关闭**——宿主若已有自己的脱敏方案，保持关闭即可避免重复处理、让日志保留原值可查；需要本组件兜底时置 `true`。作用于 `requestHeaders` / `requestBody` / `responseBody` 三个 JSON 字段、`requestQuery`（按参数名匹配）、`errorMessage` / `errorStack`（纯文本子串匹配）。**不作用于 `extra`**——见字段表说明 |
 | `operate-log.mask.mask-text` | `******` | 替换文本 |
 | `operate-log.mask.fields` | 空 | 在 16 个内置默认字段之外**追加**的脱敏字段名（匹配忽略大小写）。默认字段始终生效，无法通过配置移除 |
-| `operate-log.payload.max-serialization-length` | `0` | 默认序列化器的 JSON 写出预算（字符），`<=0` 不限。超限时停止当前序列化，整组入参记为 `["<SERIALIZATION_LIMIT>"]`，单值走序列化失败的占位路径。各字段最终长度上限仍单独生效；自定义序列化器需自行实施预算 |
+| `operate-log.payload.max-serialization-length` | `0` | 默认序列化器的 JSON 写出预算（字符），`<=0` 不限。超限时停止当前序列化，整组入参记为 `["<SERIALIZATION_LIMIT>"]`，单值走序列化失败的占位路径。各字段最终长度上限仍单独生效；自定义序列化器需自行实施预算。该预算也参与 `extra` 的逐条可用性探测：单条 `{key:value}` 的 JSON 超过预算时会被判为不可序列化，见 `max-extra-length` |
 | `operate-log.payload.max-request-length` | `0` | `requestBody` / `requestHeaders` / `requestQuery` / `userAgent` 最大字符数，`<=0` 不截断；超限时截断为**恰好该长度**（`...[truncated]` 标记计入上限，不外挂）；上限小于 14（标记本身长度）时放不下标记，只截断、不加标记 |
 | `operate-log.payload.max-response-length` | `0` | `responseBody` 最大字符数，`<=0` 不截断；标记与小于 14 的边界同 `max-request-length` |
 | `operate-log.payload.max-error-length` | `0` | `errorStack` / `errorMessage` 最大字符数，`<=0` 不截断；标记与边界同 `max-request-length` |
-| `operate-log.payload.max-extra-length` | `0` | `extra` 整体 JSON 的最大字符数，`<=0` 不截断（与其他三项载荷上限一致）；超限时按单条实际 JSON 长度缩减：`String` 二分截短并保留 `...[truncated]` 标记，非 `String` 按实际大小移除，保留项类型不变；最终结果严格不超过上限 |
+| `operate-log.payload.max-extra-length` | `0` | `extra` 整体 JSON 的最大字符数，`<=0` 不截断（与其他三项载荷上限一致）；超限时按单条实际 JSON 长度缩减：`String` 二分截短并保留 `...[truncated]` 标记，非 `String` 按实际大小移除，保留项类型不变；最终结果严格不超过上限。注意：逐条测量复用 `max-serialization-length` 预算——全局预算小于某条目的序列化 JSON 长度时，该条目会被判为不可序列化；字符串值会直接触发整表清空。需要让逐项收缩按本项上限生效时，请把 `max-serialization-length` 保持为 `0`，或设得明显大于 `max-extra-length` |
 | `operate-log.payload.ignore-types` | 19 项内置 | 在内置安全类型之外**追加**序列化时跳过的类型（全限定类名，父类/接口命中即算），仅对**顶层入参与顶层返回值**生效，命中后替换为 `<IGNORED:类型简名>`；嵌套 `Iterator` / `BaseStream` 仍由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 不由此配置过滤，默认编码为 Base64。内置集合包含 `Iterator` 和 `BaseStream`，无法通过配置移除，如需不同集合请注册自定义 `PayloadPolicy` bean。字节数组的 JVM 内部名为 `[B`，YAML 里须写成 `- "[B"`（不加引号会被当成流式序列而解析失败） |
 
 > **升级提示**：`payload.ignore-types` 已从“整体替换”改为“追加”，内置安全防护无法再通过配置移除；必须自定义完整集合时，请改注册 `PayloadPolicy` bean。

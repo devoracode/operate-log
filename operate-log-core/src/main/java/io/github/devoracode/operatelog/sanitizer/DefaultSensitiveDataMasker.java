@@ -65,20 +65,11 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
         return NamedArgumentMasking.mask(method, arguments, this.sensitiveFieldMatcher, this.maskText);
     }
 
-    /**
-     * 按参数名（忽略大小写）掩码 URL query string 的敏感值。参数名先按 form 解码再匹配，
-     * 避免 {@code pass%77ord} 之类编码绕过；输出保留原始参数名写法，仅替换值。
-     */
     @Override
     public String maskQuery(String query) {
         return this.queryMasking.mask(query);
     }
 
-    /**
-     * 纯文本脱敏：按敏感字段名做大小写不敏感的子串搜索，仅在字段名后出现 {@code =} / {@code :}
-     * 赋值分隔符时替换对应值，避免把 {@code TokenService} 等标识符误判为敏感值。
-     * 覆盖常见异常 message 格式：{@code password=abc123}、{@code token: xyz}、{@code "secret":"val"}。
-     */
     @Override
     public String maskPlainText(String text) {
         return this.plainTextMasking.mask(text);

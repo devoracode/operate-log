@@ -29,7 +29,6 @@ import org.springframework.util.ClassUtils;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -53,17 +52,10 @@ public class OperateLogAspect {
     private final OperateLogHandler handler;
     private final OperatorResolver operatorResolver;
     private final HttpContextResolver httpContextResolver;
-    private final OperateLogSerializer serializer;
-    private final SensitiveDataMasker sensitiveDataMasker;
     private final SpelEngine spelEngine;
-    private final String application;
-    private final String environment;
-    private final String version;
-    private final boolean maskEnabled;
-    private final PayloadPolicy payloadPolicy;
     private final String traceIdMdcKey;
     private final int annotationCacheSize;
-    private final ExtraPayloadNormalizer extraPayloadNormalizer;
+    private final RecordAssembler recordAssembler;
     private final ConcurrentHashMap<String, Optional<OperateLog>> annotationCaches;
 
     // 参数顺序即二进制签名：README 指引宿主自行 new 本切面以扩大切点，新增字段只能追加到末尾、
@@ -84,17 +76,11 @@ public class OperateLogAspect {
         this.handler = handler;
         this.operatorResolver = operatorResolver;
         this.httpContextResolver = httpContextResolver;
-        this.serializer = serializer;
-        this.sensitiveDataMasker = sensitiveDataMasker;
         this.spelEngine = spelEngine;
-        this.application = application;
-        this.environment = environment;
-        this.version = version;
-        this.maskEnabled = maskEnabled;
-        this.payloadPolicy = payloadPolicy;
         this.traceIdMdcKey = traceIdMdcKey;
         this.annotationCacheSize = Math.max(annotationCacheSize, 64);
-        this.extraPayloadNormalizer = new ExtraPayloadNormalizer(serializer, payloadPolicy, log);
+        this.recordAssembler = new RecordAssembler(serializer, sensitiveDataMasker, spelEngine,
+                application, environment, version, maskEnabled, payloadPolicy, log);
         this.annotationCaches = new ConcurrentHashMap<>();
     }
 
@@ -311,7 +297,7 @@ public class OperateLogAspect {
             if (!this.spelEngine.evaluateBoolean(context.getAnnotation().condition(), context)) {
                 return;
             }
-            OperateLogRecord record = buildRecord(context);
+            OperateLogRecord record = this.recordAssembler.build(context);
             this.handler.handle(record);
         } catch (Throwable ex) {
             warnQuietly(() -> log.warn("operate-log: failed to build/handle log record for module=[{}], "
@@ -320,93 +306,6 @@ public class OperateLogAspect {
                     context.getAnnotation().operation(),
                     ex.getClass().getName()));
         }
-    }
-
-    private OperateLogRecord buildRecord(OperateLogContext context) {
-        OperateLog annotation = context.getAnnotation();
-        Operator operator = context.getOperator();
-        HttpContext httpContext = context.getHttp();
-        Throwable error = context.getError();
-        String requestHeaders = httpContext == null ? null : this.serializer.serialize(httpContext.getHeaders());
-        String requestBody = null;
-        if (annotation.recordRequest()) {
-            Object[] requestArguments = context.getArguments();
-            if (this.maskEnabled) {
-                requestArguments = this.sensitiveDataMasker.maskArguments(context.getMethod(), requestArguments);
-            }
-            requestBody = this.serializer.serializeArguments(this.payloadPolicy.filterArguments(requestArguments));
-        }
-        String responseBody = annotation.recordResponse()
-                ? this.serializer.serialize(this.payloadPolicy.filterValue(context.getResult()))
-                : null;
-        // 脱敏字段：requestHeaders、requestBody、responseBody、requestQuery、errorMessage、errorStack；
-        // requestUrl、userAgent、extra 及其余元数据不经过脱敏管道。
-        if (this.maskEnabled) {
-            requestHeaders = this.sensitiveDataMasker.mask(requestHeaders);
-            requestBody = this.sensitiveDataMasker.mask(requestBody);
-            responseBody = this.sensitiveDataMasker.mask(responseBody);
-        }
-        // query string 掩码：复用敏感字段集合按参数名匹配，与 JSON 脱敏并列执行
-        String requestQuery = httpContext == null ? null : httpContext.getQuery();
-        if (this.maskEnabled && requestQuery != null) {
-            requestQuery = this.sensitiveDataMasker.maskQuery(requestQuery);
-        }
-        // 异常 message 是纯文本（非 JSON），走 plainText 脱敏路径
-        String errorMessage = error == null ? null : error.getMessage();
-        StackTraceCapture stackTraceCapture = error == null ? null : new StackTraceCapture(this.payloadPolicy.getMaxErrorLength());
-        String errorStack = stackTraceCapture == null ? null : stackTraceCapture.capture(error);
-        if (this.maskEnabled) {
-            errorMessage = this.sensitiveDataMasker.maskPlainText(errorMessage);
-            errorStack = this.sensitiveDataMasker.maskPlainText(errorStack);
-        }
-        if (stackTraceCapture != null && stackTraceCapture.isTruncated()) {
-            errorStack = PayloadPolicy.markCapturedStackTruncated(errorStack, this.payloadPolicy.getMaxErrorLength());
-        }
-        errorStack = this.payloadPolicy.truncateErrorStack(errorStack);
-        String userAgent = httpContext == null ? null : httpContext.getUserAgent();
-        // 截断在脱敏之后：脱敏可能改变长度，先截断会越界；query/userAgent 同为客户端可控输入，一并受 request 上限保护
-        requestHeaders = this.payloadPolicy.truncateRequest(requestHeaders);
-        requestBody = this.payloadPolicy.truncateRequest(requestBody);
-        responseBody = this.payloadPolicy.truncateResponse(responseBody);
-        requestQuery = this.payloadPolicy.truncateRequest(requestQuery);
-        userAgent = this.payloadPolicy.truncateRequest(userAgent);
-        Map<String, Object> extra = this.extraPayloadNormalizer.normalize(context.getExtra());
-        return OperateLogRecord.builder()
-                .traceId(context.getTraceId())
-                .application(this.application)
-                .environment(this.environment)
-                .version(this.version)
-                .module(annotation.module())
-                .operation(annotation.operation())
-                .operationType(annotation.type())
-                .description(this.spelEngine.evaluateTemplate(annotation.description(), context))
-                .businessId(resolveBusinessId(annotation, context))
-                .operatorUserId(operator == null ? null : operator.getUserId())
-                .operatorUserAccount(operator == null ? null : operator.getUserAccount())
-                .operatorUserName(operator == null ? null : operator.getUserName())
-                .requestMethod(httpContext == null ? null : httpContext.getMethod())
-                .requestUrl(httpContext == null ? null : httpContext.getUrl())
-                .requestUri(httpContext == null ? null : httpContext.getUri())
-                .requestQuery(requestQuery)
-                .requestHeaders(requestHeaders)
-                .requestBody(requestBody)
-                .responseBody(responseBody)
-                .clientIp(httpContext == null ? null : httpContext.getIp())
-                .userAgent(userAgent)
-                .success(context.isSuccess())
-                .costTime(context.getCostTime())
-                .startTime(context.getStartTime())
-                .endTime(context.getEndTime())
-                .errorType(error == null ? null : error.getClass().getName())
-                .errorMessage(this.payloadPolicy.truncateErrorMessage(errorMessage))
-                .errorStack(errorStack)
-                .extra(extra)
-                .build();
-    }
-
-    private String resolveBusinessId(OperateLog annotation, OperateLogContext context) {
-        Object value = this.spelEngine.evaluate(annotation.businessId(), context);
-        return value == null ? null : String.valueOf(value);
     }
 
 }

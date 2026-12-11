@@ -419,7 +419,7 @@ class OperateLogBoot2StarterAssemblyTest {
             assertFalse(partial.contains("s3cr3t"), partial);
             assertFalse(partial.contains("13800000000"), partial);
 
-            // 参数名原始写��保留，只替换值
+            // 参数名原始写法保留，只替换值
             assertTrue(fullyEncoded.startsWith("%74oken="), fullyEncoded);
 
             // 未命中字段与非法的 % 序列按原样保留，不影响同串其余参数的脱敏

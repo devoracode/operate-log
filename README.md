@@ -249,9 +249,9 @@ operate-log:
 | `operate-log.mask.mask-text` | `******` | 替换文本 |
 | `operate-log.mask.fields` | 空 | 在 16 个内置默认字段之外**追加**的脱敏字段名（匹配忽略大小写）。默认字段始终生效，无法通过配置移除 |
 | `operate-log.payload.max-serialization-length` | `0` | 默认序列化器的 JSON 写出预算（字符），`<=0` 不限。超限时停止当前序列化，整组入参记为 `["<SERIALIZATION_LIMIT>"]`，单值走序列化失败的占位路径。各字段最终长度上限仍单独生效；自定义序列化器需自行实施预算 |
-| `operate-log.payload.max-request-length` | `0` | `requestBody` / `requestHeaders` / `requestQuery` / `userAgent` 最大字符数，`<=0` 不截断；超限时截断为**恰好该长度**（`...[truncated]` 标记计入上限，不外挂） |
-| `operate-log.payload.max-response-length` | `0` | `responseBody` 最大字符数，`<=0` 不截断；标记同上计入上限 |
-| `operate-log.payload.max-error-length` | `0` | `errorStack` / `errorMessage` 最大字符数，`<=0` 不截断 |
+| `operate-log.payload.max-request-length` | `0` | `requestBody` / `requestHeaders` / `requestQuery` / `userAgent` 最大字符数，`<=0` 不截断；超限时截断为**恰好该长度**（`...[truncated]` 标记计入上限，不外挂）；上限小于 14（标记本身长度）时放不下标记，只截断、不加标记 |
+| `operate-log.payload.max-response-length` | `0` | `responseBody` 最大字符数，`<=0` 不截断；标记与小于 14 的边界同 `max-request-length` |
+| `operate-log.payload.max-error-length` | `0` | `errorStack` / `errorMessage` 最大字符数，`<=0` 不截断；标记与边界同 `max-request-length` |
 | `operate-log.payload.max-extra-length` | `0` | `extra` 整体 JSON 的最大字符数，`<=0` 不截断（与其他三项载荷上限一致）；超限时按单条实际 JSON 长度缩减：`String` 二分截短并保留 `...[truncated]` 标记，非 `String` 按实际大小移除，保留项类型不变；最终结果严格不超过上限 |
 | `operate-log.payload.ignore-types` | 19 项内置 | 在内置安全类型之外**追加**序列化时跳过的类型（全限定类名，父类/接口命中即算），仅对**顶层入参与顶层返回值**生效，命中后替换为 `<IGNORED:类型简名>`；嵌套 `Iterator` / `BaseStream` 仍由默认序列化模块写为占位符，DTO 内嵌 `byte[]` 不由此配置过滤，默认编码为 Base64。内置集合包含 `Iterator` 和 `BaseStream`，无法通过配置移除，如需不同集合请注册自定义 `PayloadPolicy` bean。字节数组的 JVM 内部名为 `[B`，YAML 里须写成 `- "[B"`（不加引号会被当成流式序列而解析失败） |
 

@@ -140,8 +140,8 @@ public class OperateLogAutoConfiguration {
      * @param handler 日志处理器
      * @param operatorResolver 操作人解析器
      * @param httpContextResolver HTTP 上下文解析器
-     * @param serializer 序列化器
-     * @param sensitiveDataMasker 脱敏器
+     * @param serializer JSON 序列化器，输出形态由宿主可覆盖的 {@link OperateLogSerializer} 决定
+     * @param sensitiveDataMasker 敏感数据脱敏器，仅在 {@code mask.enabled=true} 时参与记录组装
      * @param spelEngine SpEL 引擎
      * @param payloadPolicy 载荷防护策略
      * @param properties 配置属性，读应用信息 / 环境 / 版本 / 脱敏开关 / traceId MDC key

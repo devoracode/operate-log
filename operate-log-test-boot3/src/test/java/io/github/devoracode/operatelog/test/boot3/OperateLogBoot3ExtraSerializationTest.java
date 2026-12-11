@@ -78,9 +78,12 @@ class OperateLogBoot3ExtraSerializationTest {
     }
 
     private static Object extraNormalizer(OperateLogAspect aspect) throws Exception {
-        Field field = OperateLogAspect.class.getDeclaredField("extraPayloadNormalizer");
+        Field assemblerField = OperateLogAspect.class.getDeclaredField("recordAssembler");
+        assemblerField.setAccessible(true);
+        Object assembler = assemblerField.get(aspect);
+        Field field = assembler.getClass().getDeclaredField("extraPayloadNormalizer");
         field.setAccessible(true);
-        return field.get(aspect);
+        return field.get(assembler);
     }
 
     private static final class NullSerializer implements OperateLogSerializer {

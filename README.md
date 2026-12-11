@@ -312,7 +312,7 @@ Filter → DispatcherServlet → Interceptor#preHandle
 - query 参数名先按 `application/x-www-form-urlencoded` **解码再匹配**，`%74oken=...` / `Pass%77ord=...` 这类编码写法与明文同名同等命中，防止编码绕过；输出仍保留参数名原始写法，只替换值。
 - 一个敏感字段都没命中时返回原文，不做无谓的重写（避免数字与格式漂移）。
 - 字段名匹配**忽略大小写**（`Password` / `PASSWORD` / `password` 均脱敏）。
-- 命中字段的值替换为 `mask-text`（默认 `******`）。
+- 命中字段的值替换为 `mask-text`（默认 `******`）。`requestQuery` 中的替换值会按 `application/x-www-form-urlencoded` 编码后再写入，以免自定义 `mask-text` 含 `&` / `=` 时破坏 query 结构——例如 `mask-text: "[MASKED]"` 在 query 里显示为 `%5BMASKED%5D`；JSON 与异常文本字段则原样写入。
 - 默认脱敏器无法安全处理 JSON 时（例如自定义序列化器返回非 JSON、重复键或多个根值），用 `<MASKED>` 替换整个字段。日志其余部分照常记录。
 - 敏感字段集合通过 `operate-log.mask.fields` **追加**。开启脱敏后，16 个内置默认字段（`password` / `passwd` / `pwd` / `token` / `accessToken` / `refreshToken` / `authorization` / `cookie` / `set-cookie` / `secret` / `clientSecret` / `apiKey` / `privateKey` / `accessKey` / `secretKey` / `creditCard`）**始终脱敏，配置无法移除**——避免「只想加一个字段」却把既有脱敏项一起关掉。
 - **作用边界**：脱敏仅作用于 `requestHeaders`、`requestBody`、`responseBody`、`requestQuery`、`errorMessage` 和 `errorStack`；`requestUrl`（不含 query 的完整 URL）、`userAgent`、`extra` 及其他元数据字段不经过脱敏管道。`extra` 只按开发者显式写入的内容采集，不做字段语义猜测或自动脱敏。

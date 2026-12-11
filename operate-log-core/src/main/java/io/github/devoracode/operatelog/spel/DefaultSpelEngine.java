@@ -27,6 +27,10 @@ import java.util.regex.Pattern;
  * bean 引用（{@code @bean}）与静态方法的解析器，只能读变量、走属性与实例方法。越界表达式求值即失败，
  * 按同一降级方向处理（条件通过、模板原样、求值返回 null），不中断日志链路。</p>
  *
+ * <p>{@code #context} 绑定的是只读视图 {@code SpelContextView}：保留记录组装所需的状态读取，
+ * 但不暴露 {@code joinPoint} / {@code target} / {@code method} 等内部句柄，避免表达式经实例方法
+ * 触达业务方法或改写上下文。</p>
+ *
  * <p><b>这层边界的来源要说清楚</b>：本组件不做任何 AST 校验，也不逐个方法设白名单。可达范围由
  * {@code SimpleEvaluationContext} 的能力集与 Spring 侧的方法过滤共同决定——例如 {@code #p0.class}
  * 这类反射链依赖 Spring 过滤掉 {@link Object} 声明的方法才走不通；宿主升级 Spring 若放宽这条过滤，
@@ -135,7 +139,7 @@ public class DefaultSpelEngine implements SpelEngine {
         SimpleEvaluationContext evaluationContext = SimpleEvaluationContext.forReadOnlyDataBinding()
                 .withInstanceMethods()
                 .build();
-        evaluationContext.setVariable("context", context);
+        evaluationContext.setVariable("context", new SpelContextView(context));
         evaluationContext.setVariable("annotation", context.getAnnotation());
         evaluationContext.setVariable("result", context.getResult());
         evaluationContext.setVariable("error", context.getError());

@@ -189,7 +189,7 @@ public void cancel(String orderNo) { ... }
 | `#costTime` | 已耗时（`long`，毫秒） |
 | `#startTime` / `#endTime` | 起止时间 `Instant` |
 | `#annotation` | 当前方法上的 `@OperateLog` 注解实例 |
-| `#context` | 完整 `OperateLogContext` |
+| `#context` | 只读上下文视图：可读 `annotation` / `result` / `error` / `http` / `operator` / `traceId` / `success` / `costTime` / `startTime` / `endTime` / `arguments` / `extra`；不暴露 `joinPoint` / `target` / `method` 等内部句柄 |
 
 - `description` 使用**模板语法**：`"订单 #{#orderNo} 支付成功"`，仅 `#{...}` 内求值，其余为字面文本。
 - `businessId` / `condition` 为**纯表达式**：`"#orderNo"`、`"#success && #result.count > 0"`。
@@ -199,6 +199,7 @@ public void cancel(String orderNo) { ... }
 - **表达式边界**：SpEL 表达式仅允许来自**编译期注解常量**（即 `@OperateLog` 的 `description` / `businessId` / `condition` 属性值），**禁止运行时动态注入表达式**（如从数据库、配置文件或外部接口读取表达式文本）——这是本组件唯一由代码结构保证的防线，请不要绕过。
   引擎使用受限的 `SimpleEvaluationContext`（不提供类型引用 `T(...)`、构造函数 `new ...`、bean 引用 `@bean` 与静态方法的解析器），越界表达式求值失败后按降级方向处理，不会中断日志链路。
   但这层边界**不是本组件自己做 AST 校验得来的**：可达范围由 `SimpleEvaluationContext` 的能力集与 Spring 侧的方法过滤共同决定，例如 `#p0.class` 这类反射链能走不通，是因为 Spring 过滤掉了 `java.lang.Object` 声明的方法。因此本组件不承诺「杜绝 RCE」——宿主升级 Spring 若放宽那条过滤，边界会随之变化。若表达式文本可能来自不可信来源，请不要依赖本组件兜底。
+  `#context` 绑定的是只读视图，不暴露 `joinPoint` / `target` / `method`，表达式无法借此重入业务方法或改写上下文。
 
 ## 配置参考（`application.yml`）
 

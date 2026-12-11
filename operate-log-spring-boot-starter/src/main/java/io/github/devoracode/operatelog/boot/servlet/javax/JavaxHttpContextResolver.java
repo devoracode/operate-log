@@ -4,8 +4,6 @@ import io.github.devoracode.operatelog.boot.servlet.ServletRequestUtils;
 import io.github.devoracode.operatelog.model.HttpContext;
 import io.github.devoracode.operatelog.resolver.ClientIpResolver;
 import io.github.devoracode.operatelog.resolver.HttpContextResolver;
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
 
 import javax.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -28,16 +26,10 @@ public class JavaxHttpContextResolver implements HttpContextResolver {
 
     @Override
     public HttpContext resolve() {
-        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
-        if (attributes == null) {
+        HttpServletRequest request = JavaxRequestAccess.currentRequest();
+        if (request == null) {
             return null;
         }
-        // 通过二进制兼容的接口获取宿主请求，再收窄到本栈类型。
-        Object requestObject = attributes.resolveReference(RequestAttributes.REFERENCE_REQUEST);
-        if (!(requestObject instanceof HttpServletRequest)) {
-            return null;
-        }
-        HttpServletRequest request = (HttpServletRequest) requestObject;
         Map<String, String> headers = this.captureHeaders
                 ? ServletRequestUtils.resolveHeaders(request.getHeaderNames(), request::getHeaders)
                 : null;

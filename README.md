@@ -308,13 +308,13 @@ Filter → DispatcherServlet → Interceptor#preHandle
 
 - **默认关闭**（`operate-log.mask.enabled`）。不少宿主已有自己的脱敏通道（网关、序列化层、`SensitiveDataMasker` 自定义实现等），默认开启只会让同一份数据被处理两遍、并让日志失去原值可查性，因此不配置即不介入。需要本组件兜底时显式置 `true`；关闭时敏感字段按原样写入，这是配置选择而非缺陷。
 - 作用于 `requestHeaders`、`requestBody`、`responseBody` 三个 JSON 字符串字段、`requestQuery`（URL 查询参数）以及 `errorMessage` / `errorStack`（异常消息与堆栈）。JSON 脱敏会查找嵌套对象和数组中的敏感字段；查询串按参数名匹配；异常文本匹配带赋值符的字段，未加引号的授权头和 Cookie 值会掩码到行尾。
-- 方法入参在序列化前按 Java 参数名或显式 MVC 绑定名（如 `@RequestParam("token")`）匹配同一份敏感字段集合，保持 `requestBody` 的数组形状和参数顺序。Java 参数名依赖 `-parameters`。默认脱敏规则也读取 JDK 代理所调用的接口方法上的显式绑定名。没有可识别名称的敏感标量，应通过显式命名的 DTO 传入，或关闭对应载荷采集。
+- 方法入参在序列化前按 Java 参数名或显式 MVC 绑定名匹配同一份敏感字段集合，保持 `requestBody` 的数组形状和参数顺序。显式绑定名覆盖 `@RequestParam` / `@RequestHeader` / `@CookieValue` / `@PathVariable` / `@MatrixVariable` / `@RequestPart` 的 `name` 或 `value`（如 `@RequestParam("token")`）。Java 参数名依赖 `-parameters`。默认脱敏规则也读取 JDK 代理所调用的接口方法上的显式绑定名。没有可识别名称的敏感标量，应通过显式命名的 DTO 传入，或关闭对应载荷采集。
 - query 参数名先按 `application/x-www-form-urlencoded` **解码再匹配**，`%74oken=...` / `Pass%77ord=...` 这类编码写法与明文同名同等命中，防止编码绕过；输出仍保留参数名原始写法，只替换值。
 - 一个敏感字段都没命中时返回原文，不做无谓的重写（避免数字与格式漂移）。
 - 字段名匹配**忽略大小写**（`Password` / `PASSWORD` / `password` 均脱敏）。
 - 命中字段的值替换为 `mask-text`（默认 `******`）。`requestQuery` 中的替换值会按 `application/x-www-form-urlencoded` 编码后再写入，以免自定义 `mask-text` 含 `&` / `=` 时破坏 query 结构——例如 `mask-text: "[MASKED]"` 在 query 里显示为 `%5BMASKED%5D`；JSON 与异常文本字段则原样写入。
 - 默认脱敏器无法安全处理 JSON 时（例如自定义序列化器返回非 JSON、重复键或多个根值），用 `<MASKED>` 替换整个字段。日志其余部分照常记录。
-- 敏感字段集合通过 `operate-log.mask.fields` **追加**。开启脱敏后，16 个内置默认字段（`password` / `passwd` / `pwd` / `token` / `accessToken` / `refreshToken` / `authorization` / `cookie` / `set-cookie` / `secret` / `clientSecret` / `apiKey` / `privateKey` / `accessKey` / `secretKey` / `creditCard`）**始终脱敏，配置无法移除**——避免「只想加一个字段」却把既有脱敏项一起关掉。
+- 敏感字段集合通过 `operate-log.mask.fields` **追加**。开启脱敏后，16 个内置默认字段（`password` / `passwd` / `pwd` / `token` / `accessToken` / `refreshToken` / `authorization` / `cookie` / `set-cookie` / `secret` / `clientSecret` / `apiKey` / `privateKey` / `accessKey` / `secretKey` / `creditCard`）**始终脱敏，配置无法移除**——避免「只想加一个字段」却把既有脱敏项一起关掉。`authorization` / `cookie` / `set-cookie`（以及手动加入 `fields` 的 `proxy-authorization`）在异常文本中按凭证类头处理，命中的值会一直掩码到行尾，避免值里的逗号、分号被当作边界而漏出后半段。
 - **作用边界**：脱敏仅作用于 `requestHeaders`、`requestBody`、`responseBody`、`requestQuery`、`errorMessage` 和 `errorStack`；`requestUrl`（不含 query 的完整 URL）、`userAgent`、`extra` 及其他元数据字段不经过脱敏管道。`extra` 只按开发者显式写入的内容采集，不做字段语义猜测或自动脱敏。
 
 ## 扩展点

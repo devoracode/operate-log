@@ -351,7 +351,7 @@ public void cancel(String orderNo) {
 
 - 记录 JSON 中体现为 `"extra":{"channel":"APP","amount":9900}`；未写入时 `extra` 为 `null`。
 - 切面管辖范围之外（如业务另起的异步线程）调用是安全 no-op，不抛异常、不入日志。
-- 值由序列化器直接写入日志，**本组件不对 `extra` 做自动脱敏**（脱敏开关 `mask.enabled` 不覆盖它），请勿放入密码 / token 等敏感数据。
+- 默认 Handler 用组件内部的 Jackson 把 `extra` 原样写入日志；配置的 `OperateLogSerializer` 只负责入参 / 返回值 / 异常文本的序列化，并参与 `extra` 的可用性探测与长度测量，不参与最终写出。**本组件不对 `extra` 做自动脱敏**（脱敏开关 `mask.enabled` 不覆盖它），请勿放入密码 / token 等敏感数据。
 
 ### 示例：落库 Handler
 

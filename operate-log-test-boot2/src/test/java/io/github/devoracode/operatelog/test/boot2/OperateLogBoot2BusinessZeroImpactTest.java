@@ -7,6 +7,8 @@ import io.github.devoracode.operatelog.aspect.OperateLogAspect;
 import io.github.devoracode.operatelog.handler.DefaultOperateLogHandler;
 import io.github.devoracode.operatelog.handler.OperateLogHandler;
 import io.github.devoracode.operatelog.internal.OperateLogConstants;
+import io.github.devoracode.operatelog.model.OperateLogRecord;
+import io.github.devoracode.operatelog.model.OperateType;
 import io.github.devoracode.operatelog.serializer.DefaultOperateLogSerializer;
 import io.github.devoracode.operatelog.serializer.OperateLogSerializer;
 import org.junit.jupiter.api.AfterAll;
@@ -21,6 +23,7 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.ResponseEntity;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static io.github.devoracode.operatelog.test.boot2.LogRecords.text;
@@ -201,6 +204,45 @@ class OperateLogBoot2BusinessZeroImpactTest {
         assertTrue(response.getBody().contains("context-restored"), String.valueOf(response.getBody()));
         // 内层落地失败不影响外层业务返回，也不得把 ThreadLocal 留成脏值
         assertTrue(appender.list.isEmpty(), "Handler 故障时不应有成功落地的记录");
+    }
+
+    @Test
+    void defaultHandlerEmitsSafeFallbackWhenWholeRecordSerializationFails() {
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("broken", new BrokenExtraValue());
+        OperateLogRecord record = OperateLogRecord.builder()
+                .traceId("fallback-trace")
+                .application("app")
+                .environment("test")
+                .version("1.0.0")
+                .module("fallback")
+                .operation("serialize")
+                .operationType(OperateType.OTHER)
+                .success(false)
+                .costTime(7L)
+                .errorType(IllegalStateException.class.getName())
+                .extra(extra)
+                .build();
+
+        new DefaultOperateLogHandler().handle(record);
+
+        Map<String, Object> fallback = lastRecord();
+        assertNotNull(fallback);
+        assertEquals("fallback-trace", text(fallback, "traceId"));
+        assertEquals("fallback", text(fallback, "module"));
+        assertEquals("serialize", text(fallback, "operation"));
+        assertEquals(Boolean.FALSE, fallback.get("success"));
+        assertEquals(7L, ((Number) fallback.get("costTime")).longValue());
+        assertEquals(IllegalStateException.class.getName(), text(fallback, "errorType"));
+        assertEquals(Boolean.TRUE, fallback.get("serializationFailure"));
+        assertFalse(fallback.containsKey("extra"));
+        assertFalse(fallback.containsKey("requestBody"));
+    }
+
+    public static final class BrokenExtraValue {
+        public String getValue() {
+            throw new IllegalStateException("broken extra value");
+        }
     }
 
     private Map<String, Object> lastRecord() {

@@ -298,6 +298,20 @@ class OperateLogBoot3StarterAssemblyTest {
     }
 
     @Test
+    void customMaskerWithoutPlainTextOverrideFallsBackToBuiltInDefaults() {
+        SensitiveDataMasker masker = new SensitiveDataMasker() {
+            @Override
+            public String mask(String content) {
+                return content;
+            }
+        };
+
+        assertEquals("password=****** token=******",
+                masker.maskPlainText("password=secret token=abc"));
+        assertNull(masker.maskPlainText(null));
+    }
+
+    @Test
     void plainTextSkipsWhitespaceAfterExplicitAssignmentSeparator() {
         this.runner.run((context) -> {
             SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);

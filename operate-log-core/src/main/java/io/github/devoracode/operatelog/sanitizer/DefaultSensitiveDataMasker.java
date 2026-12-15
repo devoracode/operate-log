@@ -40,6 +40,8 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
                     "accessKey",
                     "secretKey",
                     "creditCard")));
+    private static final PlainTextMasking DEFAULT_PLAIN_TEXT_MASKING =
+            new PlainTextMasking(normalizeFields(null), DEFAULT_MASK_TEXT);
     private final Predicate<String> sensitiveFieldMatcher;
     private final String maskText;
     private final JsonPayloadMasking jsonMasking;
@@ -73,6 +75,10 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
     @Override
     public String maskPlainText(String text) {
         return this.plainTextMasking.mask(text);
+    }
+
+    static String maskPlainTextWithDefaults(String text) {
+        return DEFAULT_PLAIN_TEXT_MASKING.mask(text);
     }
 
     /**

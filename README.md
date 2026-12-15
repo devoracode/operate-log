@@ -364,7 +364,7 @@ public OperateLogHandler operateLogHandler(OperateLogJdbcRepository repository) 
 
 ### 示例：手机号部分掩码
 
-自定义实现应同时处理 `mask`、`maskPlainText` 与 `maskQuery`。`maskArguments` 的默认实现保护内置敏感参数；需要追加参数名或更换掩码时，可委托给配置过的默认脱敏器。
+自定义实现应同时处理 `mask`、`maskPlainText` 与 `maskQuery`。即使只覆写 `mask`，`maskPlainText` 也会回退到内置默认字段；要使用自定义字段或替换文本，请覆写 `maskPlainText`。`maskArguments` 的默认实现保护内置敏感参数；需要追加参数名或更换掩码时，可委托给配置过的默认脱敏器。
 
 ```java
 @Bean
@@ -433,7 +433,7 @@ OperateLogAspect @Around 拦截
 - **解析降级**：操作人 / HTTP 上下文解析各自独立 try-catch，单个解析器故障只损失对应字段，其余字段照常落地。
 - **finally 不吞业务异常**：切面 `finally` 内的计时、组装与落地全部包在 `finishQuietly` 的
   `catch (Throwable)` 中——日志收尾异常绝不允许顶替业务异常（`recordOn=ERROR` 的审计恰恰依赖这点）。
-- **序列化隔离**：参数整体序列化失败时逐元素降级，坏元素替换为 `<UNSERIALIZABLE:类型>` 占位、其余照常记录；返回值序列化失败降级为占位符——序列化问题从不损失整条日志。
+- **序列化隔离**：参数整体序列化失败时逐元素降级，坏元素替换为 `<UNSERIALIZABLE:类型>` 占位、其余照常记录；返回值序列化失败降级为占位符。默认 Handler 在整条 JSON 最终写出失败时，会再输出一条只含 `traceId` / `module` / `operation` / `success` / `errorType` 等安全元数据的降级记录，避免审计记录完全消失；自定义 Handler 仍需自行保证降级路径。
 
 ## 双栈 Starter 说明
 

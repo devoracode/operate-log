@@ -2,9 +2,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-8%2B-orange.svg)](#支持的版本)
-<!-- 首个版本发布到 Maven Central 后启用：
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.devoracode/operate-log-spring-boot-starter.svg)](https://central.sonatype.com/artifact/io.github.devoracode/operate-log-spring-boot-starter)
--->
 
 面向 Spring Boot 2.x / 3.x 的轻量级操作日志 Starter。
 
@@ -55,7 +53,7 @@ Boot 2.x 与 3.x 使用同一坐标（Starter 本体为 Java 8 字节码；Boot 
 <dependency>
     <groupId>io.github.devoracode</groupId>
     <artifactId>operate-log-spring-boot-starter</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
 </dependency>
 ```
 

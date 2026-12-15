@@ -129,6 +129,8 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn --errors --batch-mode clean test
+      - name: Check configuration metadata matches README
+        run: node .github/scripts/check-config-docs.mjs
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4

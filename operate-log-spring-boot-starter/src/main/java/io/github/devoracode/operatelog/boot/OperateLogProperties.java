@@ -82,7 +82,7 @@ public class OperateLogProperties {
     @Data
     public static class Payload {
 
-        /** 默认序列化器单次 JSON 写出预算（字符），<=0 不限；独立于最终字段长度上限。 */
+        /** 默认序列化器单次 JSON 写出预算（字符），<=0 不限；独立于最终字段长度上限，也参与 extra 的逐条可用性探测。 */
         private int maxSerializationLength = 0;
 
         /** requestBody / requestHeaders / requestQuery / userAgent 最大字符数（含截断标记），<=0 不截断。 */
@@ -94,7 +94,7 @@ public class OperateLogProperties {
         /** errorStack / errorMessage 最大字符数（含截断标记），<=0 不截断。 */
         private int maxErrorLength = 0;
 
-        /** extra 整体序列化后最大字符数（含截断标记），<=0 不截断。 */
+        /** extra 整体 JSON 最大字符数，<=0 不截断；超限时按单条实际 JSON 长度逐项收缩，String 截短保留标记，非 String 移除。 */
         private int maxExtraLength = 0;
 
         /**

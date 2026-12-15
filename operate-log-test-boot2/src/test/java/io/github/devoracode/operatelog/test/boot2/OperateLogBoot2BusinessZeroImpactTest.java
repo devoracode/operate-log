@@ -130,6 +130,19 @@ class OperateLogBoot2BusinessZeroImpactTest {
     }
 
     @Test
+    void costTimeUsesMonotonicClockWhenWallClockGoesBackwards() {
+        ChaosFlags.enable(TestOperatorResolver.WALL_CLOCK_ROLLBACK);
+
+        ResponseEntity<String> response = this.restTemplate.getForEntity("/demo/spel/7", String.class);
+
+        assertEquals(200, response.getStatusCode().value());
+        Map<String, Object> record = lastRecord();
+        assertNotNull(record);
+        assertEquals("measured", text(record, "businessId"), "墙钟回拨不应让 costTime 变成负数");
+        assertTrue(((Number) record.get("costTime")).longValue() >= 0L);
+    }
+
+    @Test
     void operatorResolverFailureDegradesOnlyOperatorFields() {
         ChaosFlags.enable(OperateLogConstants.CHAOS_OPERATOR);
 

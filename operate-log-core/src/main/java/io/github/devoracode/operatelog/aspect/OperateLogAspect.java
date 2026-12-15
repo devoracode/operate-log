@@ -27,10 +27,10 @@ import org.springframework.core.annotation.Order;
 import org.springframework.util.ClassUtils;
 
 import java.lang.reflect.Method;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 操作日志切面。
@@ -114,6 +114,7 @@ public class OperateLogAspect {
             return joinPoint.proceed();
         }
         final OperateLogContext context;
+        final long startNanos;
         try {
             context = new OperateLogContext(annotation,
                     joinPoint,
@@ -121,6 +122,7 @@ public class OperateLogAspect {
                     joinPoint.getTarget(),
                     joinPoint.getArgs());
             context.setStartTime(Instant.now());
+            startNanos = System.nanoTime();
             context.setTraceId(resolveTraceId());
         } catch (Throwable ex) {
             warnQuietly(() -> log.warn("operate-log: context initialization failed, logging skipped (exceptionType={}).",
@@ -143,7 +145,7 @@ public class OperateLogAspect {
                 context.setSuccess(false);
                 throw ex;
             } finally {
-                finishQuietly(context);
+                finishQuietly(context, startNanos);
             }
         } finally {
             // 解析与收尾都在清理范围内；嵌套调用恢复外层上下文。
@@ -151,11 +153,12 @@ public class OperateLogAspect {
         }
     }
 
-    private void finishQuietly(OperateLogContext context) {
+    private void finishQuietly(OperateLogContext context, long startNanos) {
         try {
+            long endNanos = System.nanoTime();
             context.setEndTime(Instant.now());
-            context.setCostTime(Duration.between(context.getStartTime(), context.getEndTime())
-                    .toMillis());
+            // 墙钟只保留起止时间；耗时用单调时钟，系统校时回拨不能产生负值。
+            context.setCostTime(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(endNanos - startNanos)));
             handleSafely(context);
         } catch (Throwable ex) {
             warnQuietly(() -> log.warn("operate-log: log finalization failed, this record may be lost (exceptionType={}).",

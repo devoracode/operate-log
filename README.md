@@ -182,8 +182,8 @@ public void cancel(String orderNo) { ... }
 | `#result` | 方法返回值（异常时为 `null`） |
 | `#error` | 异常对象（正常时为 `null`） |
 | `#success` | 是否成功（`boolean`） |
-| `#operator` | 当前操作人 `Operator`（可能为 `null`） |
-| `#http` | 当前 HTTP 上下文 `HttpContext`（非 Web 环境为 `null`） |
+| `#operator` | 当前操作人 `Operator` 的只读快照（可能为 `null`） |
+| `#http` | 当前 HTTP 上下文 `HttpContext` 的只读快照（非 Web 环境为 `null`） |
 | `#traceId` | 当前链路 traceId（宿主 MDC 无值时为 `null`） |
 | `#costTime` | 已耗时（`long`，毫秒） |
 | `#startTime` / `#endTime` | 起止时间 `Instant` |
@@ -197,9 +197,9 @@ public void cancel(String orderNo) { ... }
 - **表达式失败不中断日志**：语法错误 / 空指针访问等按方向降级——`condition` 视为通过（宁可多记不漏记）、`description` 输出模板原文、`businessId` 记 `null`，原因以 debug 日志暴露。
 - 需要整体关闭 SpEL 求值（零求值开销）时，注册自定义 `SpelEngine` bean 返回 `new DefaultSpelEngine(false)`：condition 恒通过、description 输出原文、businessId 为 `null`。
 - **表达式边界**：SpEL 表达式仅允许来自**编译期注解常量**（即 `@OperateLog` 的 `description` / `businessId` / `condition` 属性值），**禁止运行时动态注入表达式**（如从数据库、配置文件或外部接口读取表达式文本）——这是本组件唯一由代码结构保证的防线，请不要绕过。
-  引擎使用受限的 `SimpleEvaluationContext`（不提供类型引用 `T(...)`、构造函数 `new ...`、bean 引用 `@bean` 与静态方法的解析器），越界表达式求值失败后按降级方向处理，不会中断日志链路。
-  但这层边界**不是本组件自己做 AST 校验得来的**：可达范围由 `SimpleEvaluationContext` 的能力集与 Spring 侧的方法过滤共同决定，例如 `#p0.class` 这类反射链能走不通，是因为 Spring 过滤掉了 `java.lang.Object` 声明的方法。因此本组件不承诺「杜绝 RCE」——宿主升级 Spring 若放宽那条过滤，边界会随之变化。若表达式文本可能来自不可信来源，请不要依赖本组件兜底。
-  `#context` 绑定的是只读视图，不暴露 `joinPoint` / `target` / `method`，表达式无法借此重入业务方法或改写上下文。
+  引擎使用受限的 `SimpleEvaluationContext`（不提供类型引用 `T(...)`、构造函数 `new ...`、bean 引用 `@bean` 与静态方法的解析器）；实例方法只放行 getter（`getX` / `isX` / `hasX`）、注解属性以及 Map / Collection / 字符串的只读访问方法（`get` / `size` / `contains` / `length` 等），setter、`add` / `put` / `clear` 等集合修改与其他实例方法都会被拒绝。越界表达式求值失败后按降级方向处理，不会中断日志链路。
+  `#operator` / `#http` 绑定只读快照，`#context` 绑定只读视图（不暴露 `joinPoint` / `target` / `method`），表达式无法改写操作人、HTTP 上下文或审计字段。
+  但这层边界**仍不是 RCE 承诺**：本组件不做通用 AST 校验，只在求值前拒绝包含赋值或自增自减（`=` / `++` / `--`）的表达式；方法侧只按签名放行只读方法，属性访问能力仍由 Spring 的只读数据绑定提供（例如 `#p0.class` 走不通，依赖它不把 `class` 暴露为属性）。宿主升级 Spring 若改变属性访问器的能力，边界仍会随之变化；若表达式文本可能来自不可信来源，请不要依赖本组件兜底。
 
 ## 配置参考（`application.yml`）
 

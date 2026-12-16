@@ -218,9 +218,10 @@ operate-log:
   mask:
     enabled: false                # 是否启用敏感数据脱敏，默认关闭；需要本组件兜底时置 true
     mask-text: "******"          # 脱敏替换文本
-    # fields 为【追加】语义（匹配忽略大小写）：内置 16 项默认字段始终脱敏，配置只往里加。
+    # fields 为【追加】语义（匹配忽略大小写与 _ / - 差异）：内置 20 项默认字段始终脱敏，配置只往里加。
     # 默认字段：password / passwd / pwd / token / accessToken / refreshToken / authorization /
-    #          cookie / set-cookie / secret / clientSecret / apiKey / privateKey / accessKey / secretKey / creditCard
+    #          cookie / set-cookie / secret / clientSecret / apiKey / privateKey / accessKey / secretKey / creditCard /
+    #          x-api-key / x-auth-token / x-access-token / proxy-authorization
     fields:
       - mobile
       - idCard
@@ -246,7 +247,7 @@ operate-log:
 | `operate-log.http.capture-headers` | `false` | 开启后采集全部请求头写入 `requestHeaders`（JSON 对象）。请求头可能含凭据；请同时启用脱敏或使用宿主的脱敏策略 |
 | `operate-log.mask.enabled` | `false` | 脱敏总开关，**默认关闭**——宿主若已有自己的脱敏方案，保持关闭即可避免重复处理、让日志保留原值可查；需要本组件兜底时置 `true`。作用于 `requestHeaders` / `requestBody` / `responseBody` 三个 JSON 字段、`requestQuery`（按参数名匹配）、`errorMessage` / `errorStack`（纯文本子串匹配）。**不作用于 `extra`**——见字段表说明 |
 | `operate-log.mask.mask-text` | `******` | 替换文本 |
-| `operate-log.mask.fields` | 空 | 在 16 个内置默认字段之外**追加**的脱敏字段名（匹配忽略大小写）。默认字段始终生效，无法通过配置移除 |
+| `operate-log.mask.fields` | 空 | 在 20 个内置默认字段之外**追加**的脱敏字段名（匹配忽略大小写，并忽略 `_` / `-` 差异）。默认字段始终生效，无法通过配置移除 |
 | `operate-log.payload.max-serialization-length` | `0` | 默认序列化器的 JSON 写出预算（字符），`<=0` 不限。超限时停止当前序列化，整组入参记为 `["<SERIALIZATION_LIMIT>"]`，单值走序列化失败的占位路径。各字段最终长度上限仍单独生效；自定义序列化器需自行实施预算。该预算也参与 `extra` 的逐条可用性探测：单条 `{key:value}` 的 JSON 超过预算时会被判为不可序列化，见 `max-extra-length` |
 | `operate-log.payload.max-request-length` | `0` | `requestBody` / `requestHeaders` / `requestQuery` / `userAgent` 最大字符数，`<=0` 不截断；超限时截断为**恰好该长度**（`...[truncated]` 标记计入上限，不外挂）；上限小于 14（标记本身长度）时放不下标记，只截断、不加标记 |
 | `operate-log.payload.max-response-length` | `0` | `responseBody` 最大字符数，`<=0` 不截断；标记与小于 14 的边界同 `max-request-length` |
@@ -306,14 +307,14 @@ Filter → DispatcherServlet → Interceptor#preHandle
 ## 敏感数据脱敏
 
 - **默认关闭**（`operate-log.mask.enabled`）。不少宿主已有自己的脱敏通道（网关、序列化层、`SensitiveDataMasker` 自定义实现等），默认开启只会让同一份数据被处理两遍、并让日志失去原值可查性，因此不配置即不介入。需要本组件兜底时显式置 `true`；关闭时敏感字段按原样写入，这是配置选择而非缺陷。
-- 作用于 `requestHeaders`、`requestBody`、`responseBody` 三个 JSON 字符串字段、`requestQuery`（URL 查询参数）以及 `errorMessage` / `errorStack`（异常消息与堆栈）。JSON 脱敏会查找嵌套对象和数组中的敏感字段；查询串按参数名匹配；异常文本匹配带赋值符的字段，未加引号的授权头和 Cookie 值会掩码到行尾。
+- 作用于 `requestHeaders`、`requestBody`、`responseBody` 三个 JSON 字符串字段、`requestQuery`（URL 查询参数）以及 `errorMessage` / `errorStack`（异常消息与堆栈）。JSON 脱敏会查找嵌套对象和数组中的敏感字段；字符串值本身是 JSON 对象 / 数组时（例如 `@RequestBody String`）会在受控深度与长度内递归脱敏，避免多一层字符串封装绕过。查询串按参数名匹配；异常文本匹配带赋值符的字段，并识别 `{\"password\":\"...\"}` 这类转义 JSON 键，未加引号的授权头和 Cookie 值会掩码到行尾。
 - 方法入参在序列化前按 Java 参数名或显式 MVC 绑定名匹配同一份敏感字段集合，保持 `requestBody` 的数组形状和参数顺序。显式绑定名覆盖 `@RequestParam` / `@RequestHeader` / `@CookieValue` / `@PathVariable` / `@MatrixVariable` / `@RequestPart` 的 `name` 或 `value`（如 `@RequestParam("token")`）。Java 参数名依赖 `-parameters`。默认脱敏规则也读取 JDK 代理所调用的接口方法上的显式绑定名。没有可识别名称的敏感标量，应通过显式命名的 DTO 传入，或关闭对应载荷采集。
 - query 参数名先按 `application/x-www-form-urlencoded` **解码再匹配**，`%74oken=...` / `Pass%77ord=...` 这类编码写法与明文同名同等命中，防止编码绕过；输出仍保留参数名原始写法，只替换值。
 - 一个敏感字段都没命中时返回原文，不做无谓的重写（避免数字与格式漂移）。
-- 字段名匹配**忽略大小写**（`Password` / `PASSWORD` / `password` 均脱敏）。
+- 字段名匹配**忽略大小写**，并把 `_` / `-` 视为等价分隔符：`Password` / `PASSWORD` / `password`、`clientSecret` / `client_secret` / `client-secret` 均命中同一字段。
 - 命中字段的值替换为 `mask-text`（默认 `******`）。`requestQuery` 中的替换值会按 `application/x-www-form-urlencoded` 编码后再写入，以免自定义 `mask-text` 含 `&` / `=` 时破坏 query 结构——例如 `mask-text: "[MASKED]"` 在 query 里显示为 `%5BMASKED%5D`；JSON 与异常文本字段则原样写入。
 - 默认脱敏器无法安全处理 JSON 时（例如自定义序列化器返回非 JSON、重复键或多个根值），用 `<MASKED>` 替换整个字段。日志其余部分照常记录。
-- 敏感字段集合通过 `operate-log.mask.fields` **追加**。开启脱敏后，16 个内置默认字段（`password` / `passwd` / `pwd` / `token` / `accessToken` / `refreshToken` / `authorization` / `cookie` / `set-cookie` / `secret` / `clientSecret` / `apiKey` / `privateKey` / `accessKey` / `secretKey` / `creditCard`）**始终脱敏，配置无法移除**——避免「只想加一个字段」却把既有脱敏项一起关掉。`authorization` / `cookie` / `set-cookie`（以及手动加入 `fields` 的 `proxy-authorization`）在异常文本中按凭证类头处理，命中的值会一直掩码到行尾，避免值里的逗号、分号被当作边界而漏出后半段。
+- 敏感字段集合通过 `operate-log.mask.fields` **追加**。开启脱敏后，20 个内置默认字段（`password` / `passwd` / `pwd` / `token` / `accessToken` / `refreshToken` / `authorization` / `cookie` / `set-cookie` / `secret` / `clientSecret` / `apiKey` / `privateKey` / `accessKey` / `secretKey` / `creditCard` / `x-api-key` / `x-auth-token` / `x-access-token` / `proxy-authorization`）**始终脱敏，配置无法移除**——避免「只想加一个字段」却把既有脱敏项一起关掉。`authorization` / `proxy-authorization` / `cookie` / `set-cookie` 在异常文本中按凭证类头处理，命中的值会一直掩码到行尾，避免值里的逗号、分号被当作边界而漏出后半段。
 - **作用边界**：脱敏仅作用于 `requestHeaders`、`requestBody`、`responseBody`、`requestQuery`、`errorMessage` 和 `errorStack`；`requestUrl`（不含 query 的完整 URL）、`userAgent`、`extra` 及其他元数据字段不经过脱敏管道。`extra` 只按开发者显式写入的内容采集，不做字段语义猜测或自动脱敏。
 
 ## 扩展点

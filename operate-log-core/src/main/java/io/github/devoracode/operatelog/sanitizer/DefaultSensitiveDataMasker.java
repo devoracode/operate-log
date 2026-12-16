@@ -39,7 +39,12 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
                     "privateKey",
                     "accessKey",
                     "secretKey",
-                    "creditCard")));
+                    "creditCard",
+                    "x-api-key",
+                    "x-auth-token",
+                    "x-access-token",
+                    "proxy-authorization")));
+    private static final Set<String> DEFAULT_CANONICAL_FIELDS = canonicalizeFields(DEFAULT_FIELDS);
     private static final PlainTextMasking DEFAULT_PLAIN_TEXT_MASKING =
             new PlainTextMasking(normalizeFields(null), DEFAULT_MASK_TEXT);
     private final Predicate<String> sensitiveFieldMatcher;
@@ -50,7 +55,10 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
 
     public DefaultSensitiveDataMasker(Set<String> sensitiveFields, String maskText) {
         Set<String> normalizedFields = normalizeFields(sensitiveFields);
-        this.sensitiveFieldMatcher = name -> normalizedFields.contains(StringUtils.lowerCase(name, Locale.ROOT));
+        this.sensitiveFieldMatcher = name -> {
+            String canonical = canonicalizeFieldName(name);
+            return canonical != null && normalizedFields.contains(canonical);
+        };
         this.maskText = StringUtils.defaultIfEmpty(maskText, DEFAULT_MASK_TEXT);
         this.jsonMasking = new JsonPayloadMasking(this.sensitiveFieldMatcher, this.maskText);
         this.queryMasking = new QueryParameterMasking(this.sensitiveFieldMatcher, this.maskText);
@@ -82,21 +90,51 @@ public class DefaultSensitiveDataMasker implements SensitiveDataMasker {
     }
 
     /**
-     * {@link #DEFAULT_FIELDS} 与追加字段取并集；字段名精确匹配（非子串），大小写不敏感。
+     * {@link #DEFAULT_FIELDS} 与追加字段取并集；匹配前统一忽略大小写并去掉 {@code _} / {@code -}，
+     * 再做精确匹配（非子串）。因此 {@code client_secret} / {@code client-secret} 与
+     * {@code clientSecret} 同权。
      */
     private static Set<String> normalizeFields(Set<String> fields) {
         Set<String> normalized = new HashSet<>();
         for (String field : DEFAULT_FIELDS) {
-            normalized.add(StringUtils.lowerCase(field, Locale.ROOT));
+            normalized.add(canonicalizeFieldName(field));
         }
         if (fields == null) {
             return normalized;
         }
         for (String field : fields) {
             if (StringUtils.isNotBlank(field)) {
-                normalized.add(StringUtils.lowerCase(field, Locale.ROOT));
+                normalized.add(canonicalizeFieldName(field));
             }
         }
         return normalized;
+    }
+
+    static boolean isDefaultSensitiveField(String name) {
+        String canonical = canonicalizeFieldName(name);
+        return canonical != null && DEFAULT_CANONICAL_FIELDS.contains(canonical);
+    }
+
+    private static Set<String> canonicalizeFields(Set<String> fields) {
+        Set<String> canonicalized = new HashSet<>();
+        for (String field : fields) {
+            canonicalized.add(canonicalizeFieldName(field));
+        }
+        return canonicalized;
+    }
+
+    static String canonicalizeFieldName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String lower = StringUtils.lowerCase(name, Locale.ROOT);
+        StringBuilder canonical = new StringBuilder(lower.length());
+        for (int index = 0; index < lower.length(); index++) {
+            char character = lower.charAt(index);
+            if (character != '_' && character != '-') {
+                canonical.append(character);
+            }
+        }
+        return canonical.toString();
     }
 }

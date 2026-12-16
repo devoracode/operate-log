@@ -12,7 +12,9 @@ import java.util.regex.Pattern;
  * 纯文本脱敏：在非结构化文本（URL query、响应头、错误堆栈等）中，用正则定位
  * {@code 字段名=值} / {@code 字段名:值} 形态并按需替换值。
  *
- * <p>字段名大小写不敏感，长的字段名优先（避免 {@code password} 被 {@code pass} 抢先命中）。
+ * <p>字段名大小写不敏感，{@code _} / {@code -} 视为等价分隔符，长的字段名优先
+ * （避免 {@code password} 被 {@code pass} 抢先命中）。转义 JSON 键（如
+ * {@code {\"password\":\"secret\"}}）也按同一规则识别。
  * 值可带单 / 双引号；命中凭证类头（{@code authorization} / {@code cookie} / {@code set-cookie} 等）
  * 时按整行取到行尾，因为其值常含逗号、分号等分隔符。找不到赋值分隔符的裸字段名不改动。
  * 无命中时原样返回同一实例。</p>
@@ -60,13 +62,24 @@ final class PlainTextMasking {
                 valueStart++;
             }
             char quote = 0;
-            if (valueStart < text.length() && isQuote(text.charAt(valueStart))) {
+            boolean escapedQuote = false;
+            int quoteStart = valueStart;
+            while (quoteStart + 1 < text.length() && text.charAt(quoteStart) == '\\'
+                    && text.charAt(quoteStart + 1) == '\\') {
+                quoteStart += 2;
+            }
+            if (quoteStart + 1 < text.length() && text.charAt(quoteStart) == '\\'
+                    && isQuote(text.charAt(quoteStart + 1))) {
+                quote = text.charAt(quoteStart + 1);
+                escapedQuote = true;
+                valueStart = quoteStart + 2;
+            } else if (valueStart < text.length() && isQuote(text.charAt(valueStart))) {
                 quote = text.charAt(valueStart);
                 valueStart++;
             }
             int valueEnd = quote == 0 && isCredentialHeader(matcher.group())
                     ? findLineEnd(text, valueStart)
-                    : findValueEnd(text, valueStart, quote);
+                    : findValueEnd(text, valueStart, quote, escapedQuote);
             result.append(text, lastEnd, valueStart);
             if (valueEnd > valueStart) {
                 result.append(this.maskText);
@@ -97,32 +110,53 @@ final class PlainTextMasking {
             if (expression.length() > 0) {
                 expression.append('|');
             }
-            expression.append(Pattern.quote(field));
+            appendFieldExpression(expression, field);
         }
         return Pattern.compile(expression.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    private static void appendFieldExpression(StringBuilder expression, String field) {
+        for (int index = 0; index < field.length(); index++) {
+            if (index > 0) {
+                expression.append("[-_]?");
+            }
+            char character = field.charAt(index);
+            if (Character.isLetterOrDigit(character)) {
+                expression.append(character);
+            } else {
+                expression.append(Pattern.quote(String.valueOf(character)));
+            }
+        }
     }
 
     /**
      * 定位值的结束位置。
      *
-     * <p>带引号时在成对引号处结束；若引号区内出现「字段名后跟 {@code =} / {@code :}」的嵌套赋值，
+     * <p>带引号时在成对引号处结束；转义 JSON 的 {@code \"} 也按引号处理。若引号区内出现
+     * 「字段名后跟 {@code =} / {@code :}」的嵌套赋值，
      * 视为引号未真正闭合，返回文本末尾（宁可多脱敏一段，也不放过后续紧跟的明文赋值）。
      * 不带引号时取到第一个值终止符（空白、逗号、分号、{@code &}，以及右花括号 / 右中括号 / 右圆括号）为止。</p>
      *
      * @param text 完整文本
      * @param valueStart 值起始下标
      * @param quote 引号字符；{@code 0} 表示无引号
+     * @param escapedQuote 引号是否以 {@code \"} 形式出现
      * @return 值的结束下标
      */
-    private int findValueEnd(String text, int valueStart, char quote) {
+    private int findValueEnd(String text, int valueStart, char quote, boolean escapedQuote) {
         if (quote != 0) {
             int innerQuote = -1;
             for (int index = valueStart; index < text.length(); index++) {
                 char character = text.charAt(index);
-                if (character == '\\') {
+                if (character == '\\' && index + 1 < text.length()) {
+                    if (escapedQuote && text.charAt(index + 1) == quote && isClosingQuote(text, index + 1)) {
+                        return hasNestedAssignment(text, valueStart, innerQuote, index) ? text.length() : index;
+                    }
                     index++;
-                } else if (character == quote) {
-                    if (index + 1 == text.length() || isValueTerminator(text.charAt(index + 1))) {
+                    continue;
+                }
+                if (!escapedQuote && character == quote) {
+                    if (isClosingQuote(text, index)) {
                         return hasNestedAssignment(text, valueStart, innerQuote, index) ? text.length() : index;
                     }
                     innerQuote = index;
@@ -173,6 +207,10 @@ final class PlainTextMasking {
             if (isAssignmentSeparator(character)) {
                 return index;
             }
+            if (character == '\\' && index + 1 < limit && isQuote(text.charAt(index + 1))) {
+                index++;
+                continue;
+            }
             if (!Character.isWhitespace(character) && !isQuote(character)) {
                 break;
             }
@@ -200,6 +238,10 @@ final class PlainTextMasking {
         return character == '"' || character == '\'';
     }
 
+    private static boolean isClosingQuote(String text, int quoteIndex) {
+        return quoteIndex + 1 == text.length() || isValueTerminator(text.charAt(quoteIndex + 1));
+    }
+
     /**
      * 判断字段名是否为「值可含分隔符」的凭证类头，这类头需要按整行取到行尾。
      *
@@ -208,8 +250,9 @@ final class PlainTextMasking {
      *         {@code set-cookie} 返回 {@code true}
      */
     private static boolean isCredentialHeader(String field) {
-        return "authorization".equalsIgnoreCase(field) || "proxy-authorization".equalsIgnoreCase(field)
-                || "cookie".equalsIgnoreCase(field) || "set-cookie".equalsIgnoreCase(field);
+        String canonical = DefaultSensitiveDataMasker.canonicalizeFieldName(field);
+        return "authorization".equals(canonical) || "proxyauthorization".equals(canonical)
+                || "cookie".equals(canonical) || "setcookie".equals(canonical);
     }
 
     /**

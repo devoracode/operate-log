@@ -69,9 +69,9 @@ public class OperateLogProperties {
         private String maskText = "******";
 
         /**
-         * 在默认字段之外<b>追加</b>的敏感字段名，匹配忽略大小写。与
+         * 在默认字段之外<b>追加</b>的敏感字段名，匹配忽略大小写并忽略 {@code _} / {@code -}。与
          * {@link io.github.devoracode.operatelog.sanitizer.DefaultSensitiveDataMasker#DEFAULT_FIELDS}
-         * 内置 16 项取并集生效：默认字段始终脱敏，配置无法移除。
+         * 内置 20 项取并集生效：默认字段始终脱敏，配置无法移除。
          */
         private Set<String> fields = new LinkedHashSet<>();
 

@@ -30,7 +30,8 @@ public interface SensitiveDataMasker {
     String mask(String content);
 
     /**
-     * 在序列化前按参数名或显式 MVC 绑定名隐藏参数。默认保护内置敏感字段，
+     * 在序列化前按参数名或显式 MVC 绑定名隐藏参数。默认保护内置敏感字段
+     * （匹配忽略大小写与 {@code _} / {@code -} 差异），
      * 自定义脱敏器可覆写以追加字段或使用自己的替换文本。
      *
      * @param method 被拦截的方法，用于读取参数元数据
@@ -39,7 +40,7 @@ public interface SensitiveDataMasker {
      */
     default Object[] maskArguments(Method method, Object[] arguments) {
         return NamedArgumentMasking.mask(method, arguments,
-                name -> DefaultSensitiveDataMasker.DEFAULT_FIELDS.stream().anyMatch(name::equalsIgnoreCase),
+                DefaultSensitiveDataMasker::isDefaultSensitiveField,
                 DefaultSensitiveDataMasker.DEFAULT_MASK_TEXT);
     }
 

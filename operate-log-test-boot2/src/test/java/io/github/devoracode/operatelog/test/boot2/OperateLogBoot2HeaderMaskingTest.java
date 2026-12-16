@@ -68,10 +68,18 @@ class OperateLogBoot2HeaderMaskingTest {
     void capturedHeadersAreMasked() throws Exception {
         this.mockMvc.perform(get("/demo/5")
                 .header("Authorization", "Bearer TOP_SECRET_HEADER")
+                .header("X-Api-Key", "TOP_SECRET_API_KEY")
+                .header("X-Auth-Token", "TOP_SECRET_AUTH_TOKEN")
+                .header("X-Access-Token", "TOP_SECRET_ACCESS_TOKEN")
+                .header("Proxy-Authorization", "Basic TOP_SECRET_PROXY")
                 .header("X-Trace-Id", "visible-header-value"));
 
         String headers = text(lastRecord(), "requestHeaders");
         assertFalse(headers.contains("TOP_SECRET_HEADER"), headers);
+        assertFalse(headers.contains("TOP_SECRET_API_KEY"), headers);
+        assertFalse(headers.contains("TOP_SECRET_AUTH_TOKEN"), headers);
+        assertFalse(headers.contains("TOP_SECRET_ACCESS_TOKEN"), headers);
+        assertFalse(headers.contains("TOP_SECRET_PROXY"), headers);
         assertTrue(headers.contains("******"), headers);
         assertTrue(headers.contains("visible-header-value"), headers);
     }

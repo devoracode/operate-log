@@ -21,13 +21,16 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.util.StreamUtils;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -272,6 +275,87 @@ class OperateLogBoot2StarterAssemblyTest {
                 });
     }
 
+    /**
+     * 字段名归一化：`client_secret` / `client-secret` / `clientSecret` 必须同权，
+     * 常见 header 别名也不能因为写法差异绕过 JSON、query 与参数名三条路径。
+     */
+    @Test
+    void canonicalizedFieldAliasesAreMaskedEverywhere() {
+        this.runner.run((context) -> {
+            SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
+
+            String json = masker.mask("{\"client_secret\":\"json-secret\",\"client-secret\":\"dash-secret\","
+                    + "\"access_token\":\"access-secret\",\"refresh-token\":\"refresh-secret\","
+                    + "\"X-Api-Key\":\"api-key-secret\",\"X-Access-Token\":\"x-access-secret\","
+                    + "\"proxy_authorization\":\"proxy-secret\"}");
+            assertFalse(json.contains("json-secret"), json);
+            assertFalse(json.contains("dash-secret"), json);
+            assertFalse(json.contains("access-secret"), json);
+            assertFalse(json.contains("refresh-secret"), json);
+            assertFalse(json.contains("api-key-secret"), json);
+            assertFalse(json.contains("x-access-secret"), json);
+            assertFalse(json.contains("proxy-secret"), json);
+            assertTrue(json.contains("******"), json);
+
+            String query = masker.maskQuery("client_secret=query-secret&X-Api-Key=api-query-secret&page=1");
+            assertFalse(query.contains("query-secret"), query);
+            assertFalse(query.contains("api-query-secret"), query);
+            assertTrue(query.contains("page=1"), query);
+
+            Method method = ReflectionUtils.findMethod(
+                    OperateLogBoot2StarterAssemblyTest.class, "namedClientSecret", String.class);
+            assertNotNull(method, "测试方法必须存在");
+            Object[] masked = masker.maskArguments(method, new Object[]{"argument-secret"});
+            assertEquals("******", masked[0]);
+        });
+    }
+
+    /**
+     * 纯文本路径必须识别转义 JSON 键（`{\"password\":\"x\"}`）和 `_` / `-` 别名；
+     * 凭证类头的别名仍按整行掩码，避免逗号、分号截断后漏出后半段。
+     */
+    @Test
+    void plainTextMasksEscapedJsonKeysAndAliasHeaders() {
+        this.runner.run((context) -> {
+            SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
+
+            String escaped = masker.maskPlainText(
+                    "{\\\"password\\\":\\\"s3cr3t\\\",\\\"client_secret\\\":\\\"client-s3cr3t\\\"}");
+            assertFalse(escaped.contains("s3cr3t"), escaped);
+            assertFalse(escaped.contains("client-s3cr3t"), escaped);
+            assertTrue(escaped.contains("******"), escaped);
+
+            String header = masker.maskPlainText("proxy_authorization: Basic abc,def\nuser=alice");
+            assertFalse(header.contains("abc,def"), header);
+            assertTrue(header.contains("user=alice"), header);
+        });
+    }
+
+    /**
+     * `@RequestBody String` 会被序列化成 JSON 字符串节点；其中的 JSON 文本必须在
+     * 受控深度 / 长度内递归脱敏，不能因为多了一层字符串就原样落地。
+     */
+    @Test
+    void jsonTextNodesAreMaskedRecursively() {
+        this.runner.run((context) -> {
+            SensitiveDataMasker masker = context.getBean(SensitiveDataMasker.class);
+
+            String array = masker.mask("[\"{\\\"password\\\":\\\"s3cr3t\\\"}\"]");
+            assertFalse(array.contains("s3cr3t"), array);
+            assertTrue(array.contains("******"), array);
+
+            String field = masker.mask("{\"body\":\"{\\\"token\\\":\\\"abc\\\"}\"}");
+            assertFalse(field.contains("abc"), field);
+            assertTrue(field.contains("******"), field);
+
+            String bare = masker.mask("\"{\\\"password\\\":\\\"bare-s3cr3t\\\"}\"");
+            assertFalse(bare.contains("bare-s3cr3t"), bare);
+
+            assertEquals("[\"not-json\"]", masker.mask("[\"not-json\"]"));
+            assertEquals("[\"[hidden]\"]", masker.mask("[\"[hidden]\"]"));
+        });
+    }
+
     @Test
     void replacesJsonThatCannotBeMaskedSafely() {
         this.runner.run(context -> {
@@ -453,6 +537,10 @@ class OperateLogBoot2StarterAssemblyTest {
         Order order = OperateLogAspect.class.getAnnotation(Order.class);
         assertTrue(order != null, "OperateLogAspect 必须显式声明 @Order，否则与 @Transactional 顺序未定义");
         assertEquals(Ordered.LOWEST_PRECEDENCE, order.value());
+    }
+
+    @SuppressWarnings("unused")
+    private void namedClientSecret(@RequestParam("client_secret") String value) {
     }
 
     private static boolean hasField(Class<?> type, String name) {

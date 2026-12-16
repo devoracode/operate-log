@@ -50,20 +50,33 @@ final class RecordAssembler {
         this.extraPayloadNormalizer = new ExtraPayloadNormalizer(serializer, payloadPolicy, logger);
     }
 
-    OperateLogRecord build(OperateLogContext context) {
+    /**
+     * 在业务方法执行前生成 {@code requestBody} 快照。
+     *
+     * <p>{@link OperateLogContext#getArguments()} 持有的是方法入参对象引用，业务方法对 DTO 的
+     * 就地修改（补默认值、规范化、回填 ID）会同步反映到数组里。若等到收尾阶段再序列化，
+     * 审计记录到的就是执行后的状态；因此快照必须在 {@code proceed()} 之前完成。</p>
+     *
+     * @param context 执行上下文，参数数组仍处于方法入口状态
+     * @return 参数 JSON；{@code recordRequest=false} 时为 {@code null}
+     */
+    String buildRequestBody(OperateLogContext context) {
+        if (!context.getAnnotation().recordRequest()) {
+            return null;
+        }
+        Object[] requestArguments = context.getArguments();
+        if (this.maskEnabled) {
+            requestArguments = this.sensitiveDataMasker.maskArguments(context.getMethod(), requestArguments);
+        }
+        return this.serializer.serializeArguments(this.payloadPolicy.filterArguments(requestArguments));
+    }
+
+    OperateLogRecord build(OperateLogContext context, String requestBody) {
         OperateLog annotation = context.getAnnotation();
         Operator operator = context.getOperator();
         HttpContext httpContext = context.getHttp();
         Throwable error = context.getError();
         String requestHeaders = httpContext == null ? null : this.serializer.serialize(httpContext.getHeaders());
-        String requestBody = null;
-        if (annotation.recordRequest()) {
-            Object[] requestArguments = context.getArguments();
-            if (this.maskEnabled) {
-                requestArguments = this.sensitiveDataMasker.maskArguments(context.getMethod(), requestArguments);
-            }
-            requestBody = this.serializer.serializeArguments(this.payloadPolicy.filterArguments(requestArguments));
-        }
         String responseBody = annotation.recordResponse()
                 ? this.serializer.serialize(this.payloadPolicy.filterValue(context.getResult()))
                 : null;

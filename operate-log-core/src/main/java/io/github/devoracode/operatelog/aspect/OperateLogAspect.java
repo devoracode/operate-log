@@ -135,6 +135,18 @@ public class OperateLogAspect {
         try {
             context.setOperator(resolveOperator(context));
             context.setHttp(resolveHttpContext());
+            // 参数快照必须在 proceed() 前完成：数组里是对象引用，业务方法会就地修改它们。
+            // recordOn / condition 可能依赖返回值，无法提前判定，因此被过滤的调用也会采集一次。
+            String requestBody = null;
+            boolean snapshotReady = true;
+            try {
+                requestBody = this.recordAssembler.buildRequestBody(context);
+            } catch (Throwable ex) {
+                snapshotReady = false;
+                warnQuietly(() -> log.warn("operate-log: request payload snapshot failed, "
+                                + "this record will be skipped (exceptionType={}).",
+                        ex.getClass().getName()));
+            }
             try {
                 Object result = joinPoint.proceed();
                 context.setResult(result);
@@ -145,7 +157,7 @@ public class OperateLogAspect {
                 context.setSuccess(false);
                 throw ex;
             } finally {
-                finishQuietly(context, startNanos);
+                finishQuietly(context, startNanos, requestBody, snapshotReady);
             }
         } finally {
             // 解析与收尾都在清理范围内；嵌套调用恢复外层上下文。
@@ -153,13 +165,17 @@ public class OperateLogAspect {
         }
     }
 
-    private void finishQuietly(OperateLogContext context, long startNanos) {
+    private void finishQuietly(OperateLogContext context, long startNanos,
+                               String requestBody, boolean snapshotReady) {
         try {
+            if (!snapshotReady) {
+                return;
+            }
             long endNanos = System.nanoTime();
             context.setEndTime(Instant.now());
             // 墙钟只保留起止时间；耗时用单调时钟，系统校时回拨不能产生负值。
             context.setCostTime(Math.max(0L, TimeUnit.NANOSECONDS.toMillis(endNanos - startNanos)));
-            handleSafely(context);
+            handleSafely(context, requestBody);
         } catch (Throwable ex) {
             warnQuietly(() -> log.warn("operate-log: log finalization failed, this record may be lost (exceptionType={}).",
                     ex.getClass().getName()));
@@ -291,7 +307,7 @@ public class OperateLogAspect {
         }
     }
 
-    private void handleSafely(OperateLogContext context) {
+    private void handleSafely(OperateLogContext context, String requestBody) {
         try {
             // recordOn 先行短路过滤（无 SpEL 求值成本），再进 condition 交集判定
             if (!shouldRecord(context)) {
@@ -300,7 +316,7 @@ public class OperateLogAspect {
             if (!this.spelEngine.evaluateBoolean(context.getAnnotation().condition(), context)) {
                 return;
             }
-            OperateLogRecord record = this.recordAssembler.build(context);
+            OperateLogRecord record = this.recordAssembler.build(context, requestBody);
             this.handler.handle(record);
         } catch (Throwable ex) {
             warnQuietly(() -> log.warn("operate-log: failed to build/handle log record for module=[{}], "

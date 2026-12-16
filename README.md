@@ -193,6 +193,7 @@ public void cancel(String orderNo) { ... }
 - `description` 使用**模板语法**：`"订单 #{#orderNo} 支付成功"`，仅 `#{...}` 内求值，其余为字面文本。
 - `businessId` / `condition` 为**纯表达式**：`"#orderNo"`、`"#success && #result.count > 0"`。
 - 方法参数名与内置变量或位置别名 `#pN` / `#aN` 同名时**以保留名为准**：撞名参数不写入求值上下文（否则 `#result` 会被参数静默改写，审计字段失真），该参数改用 `#p0` / `#a0` 等位置别名取。
+- `#pN` / `#aN` / `#参数名` 绑定的是方法入口传入的原始参数对象，表达式在业务方法返回后求值，因此方法内对参数对象的就地修改在这些变量中可见；`requestBody` 则在方法执行前序列化，记录的是入口状态。
 - **表达式失败不中断日志**：语法错误 / 空指针访问等按方向降级——`condition` 视为通过（宁可多记不漏记）、`description` 输出模板原文、`businessId` 记 `null`，原因以 debug 日志暴露。
 - 需要整体关闭 SpEL 求值（零求值开销）时，注册自定义 `SpelEngine` bean 返回 `new DefaultSpelEngine(false)`：condition 恒通过、description 输出原文、businessId 为 `null`。
 - **表达式边界**：SpEL 表达式仅允许来自**编译期注解常量**（即 `@OperateLog` 的 `description` / `businessId` / `condition` 属性值），**禁止运行时动态注入表达式**（如从数据库、配置文件或外部接口读取表达式文本）——这是本组件唯一由代码结构保证的防线，请不要绕过。
@@ -272,7 +273,7 @@ operate-log:
 | `operatorUserId` / `operatorUserAccount` / `operatorUserName` | `OperatorResolver` | 操作人三要素，未对接时为 `null` |
 | `requestMethod` / `requestUrl` / `requestUri` / `requestQuery` | HTTP 上下文 | 请求方法、完整 URL、URI、查询串 |
 | `requestHeaders` | HTTP 上下文 + 序列化 | 请求头 JSON（仅 `capture-headers: true` 时） |
-| `requestBody` | 方法参数序列化 | 参数 JSON（`recordRequest = false` 时为 `null`） |
+| `requestBody` | 方法参数序列化 | 参数 JSON，在方法执行前采集入口快照（`recordRequest = false` 时为 `null`） |
 | `responseBody` | 返回值序列化 | 响应 JSON（默认 `null`，需注解显式 `recordResponse = true`） |
 | `clientIp` / `userAgent` | HTTP 请求 | 客户端 IP（含代理解析）、User-Agent |
 | `success` | 运行时 | 方法是否正常返回 |
@@ -412,6 +413,7 @@ OperateLogAspect @Around 拦截
         ├─► OperatorResolver 解析操作人（异常降级 null；resolve() 内可写 extra）
         ├─► HttpContextResolver#resolve() 采集 HTTP 请求侧信息：method/url/uri/query/headers/ip/UA
         │     （不采集 response status，理由见「为什么没有 httpStatus」）
+        ├─► 序列化入参快照（requestBody 必须在业务方法前采集，否则方法内修改 DTO 会进入日志）
         ▼
    执行业务方法（正常 → result；异常 → error 并原样抛出）
         │
@@ -421,14 +423,14 @@ OperateLogAspect @Around 拦截
         └─► handleSafely（全程 try-catch Throwable，绝不影响业务；失败以 warn 暴露）
               ├─► recordOn（ALWAYS/SUCCESS/ERROR）先行短路 → 不满足直接跳过
               ├─► condition SpEL 条件不满足 → 直接跳过
-              ├─► 组装 OperateLogRecord（忽略类型过滤 + 整组/逐元素序列化降级 + 脱敏 + 截断）
+              ├─► 组装 OperateLogRecord（使用入口快照 + 忽略类型过滤 + 整组/逐元素序列化降级 + 脱敏 + 截断）
               └─► OperateLogHandler.handle(record)
         └─► 恢复/清理 OperateLogContextHolder（嵌套场景还原外层，线程池零泄漏）
 ```
 
 关键设计保证：
 
-- **业务无感**：切面在业务调用前解析注解和上下文，在 `finally` 中组装和落地。各阶段的日志侧故障，包括诊断日志后端自身的异常，都不会阻止业务执行或替换业务异常。
+- **业务无感**：切面在业务调用前解析注解、上下文并采集入参快照，在 `finally` 中组装和落地。各阶段的日志侧故障，包括诊断日志后端自身的异常，都不会阻止业务执行或替换业务异常。
 - **组件可观测**：解析和组装故障以 `warn` 记录；JSON 脱敏和表达式求值故障可用 `logging.level.io.github.devoracode.operatelog=debug` 查看。组件诊断只保留故障阶段、异常类型或累计次数，避免异常消息和堆栈中的数据进入诊断日志。
 - **解析降级**：操作人 / HTTP 上下文解析各自独立 try-catch，单个解析器故障只损失对应字段，其余字段照常落地。
 - **finally 不吞业务异常**：切面 `finally` 内的计时、组装与落地全部包在 `finishQuietly` 的

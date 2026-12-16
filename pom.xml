@@ -79,6 +79,9 @@
                     <charset>${project.build.sourceEncoding}</charset>
                     <docencoding>UTF-8</docencoding>
                     <additionalJOption>-J-Duser.language=en</additionalJOption>
+                    <!-- 警告在 CI 里就是缺陷：JDK 8 的 doclint 只对“有注释但缺标签”告警，
+                         放过一次就会在后续版本里静默累积。 -->
+                    <failOnWarnings>true</failOnWarnings>
                 </configuration>
             </plugin>
             <plugin>

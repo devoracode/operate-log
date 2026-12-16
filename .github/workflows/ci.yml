@@ -12,20 +12,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 保留已有的状态检查名称，让引用该检查的分支保护同时覆盖两个基线。
+  # 保留已有的状态检查名称，让引用该检查的分支保护覆盖所有基线。
   test:
     name: test (JDK 8, Boot 2.7.18)
-    needs: [jdk8, full-reactor]
+    needs: [jdk8, full-reactor, pr-sentinel]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both baselines to pass
+      - name: Require all baseline checks to pass
         env:
           JDK8_RESULT: ${{ needs.jdk8.result }}
           JDK17_RESULT: ${{ needs.full-reactor.result }}
+          PR_SENTINEL_RESULT: ${{ needs.pr-sentinel.result }}
         run: |
           if [[ "$JDK8_RESULT" != success || "$JDK17_RESULT" != success ]]; then
             echo "::error::Baseline checks did not pass (JDK 8: $JDK8_RESULT; JDK 17: $JDK17_RESULT)."
+            exit 1
+          fi
+          if [[ "$PR_SENTINEL_RESULT" != success && "$PR_SENTINEL_RESULT" != skipped ]]; then
+            echo "::error::PR compatibility sentinel did not pass: $PR_SENTINEL_RESULT."
             exit 1
           fi
 
@@ -111,6 +116,41 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports-${{ matrix.property }}-${{ matrix.boot-version }}
+          path: '**/target/surefire-reports/**'
+          if-no-files-found: ignore
+
+  # PR 不跑完整 11 条矩阵（资源与等待时间都不划算），但至少覆盖两条最老的
+  # Boot 2 线和最新的 Boot 3 线，避免只在基线 2.7.18 / 3.3.13 上通过就合并。
+  pr-sentinel:
+    name: PR sentinel (JDK ${{ matrix.java-version }}, ${{ matrix.property }}=${{ matrix.boot-version }})
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - java-version: '8'
+            property: spring.boot2.version
+            boot-version: '2.2.13.RELEASE'
+          - java-version: '17'
+            property: spring.boot3.version
+            boot-version: '3.5.8'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: ${{ matrix.java-version }}
+          distribution: 'temurin'
+          cache: maven
+      - name: Build and test
+        run: >
+          mvn --errors --batch-mode clean test
+          -D${{ matrix.property }}=${{ matrix.boot-version }}
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-pr-${{ matrix.property }}-${{ matrix.boot-version }}
           path: '**/target/surefire-reports/**'
           if-no-files-found: ignore
 
